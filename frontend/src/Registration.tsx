@@ -5,11 +5,13 @@ import { Field, Form, Load, Picture, Screen, Tabs } from './ui'
 
 export function SignIn() {
   const session = useSession()
-  const registered = new URLSearchParams(location.search).has('registered')
+  const query = new URLSearchParams(location.search)
+  const registered = query.has('registered')
   if (session === 'active') return <Navigate to="/dashboard" replace />
   return (
     <Screen kicker="Your account" title="Log in">
       <Form className="panel max-w-lg" submit="Log in" action={(data) => login(Object.fromEntries(data))}>
+        {query.has('passwordUpdated') && <p role="status">Password updated. Log in with your new password.</p>}
         {registered && <p role="status">Registration submitted. Log in to track your approval.</p>}
         {session === 'expired' && <p role="alert">Session expired. Please log in again.</p>}
         <Field name="email" type="email" label="Email" autoComplete="email" />
@@ -171,13 +173,20 @@ export function Recovery() {
   const [done, setDone] = useState(false)
   return (
     <Screen kicker="Your account" title={token ? 'Choose a new password' : 'Forgot password?'}>
-      {done ? <p role="status">{token ? 'Password updated. Log in with your new password.' :
-        'If the account exists, check your email for a link. It expires in 30 minutes.'}</p> :
+      {done ? <div className="panel max-w-lg grid gap-4">
+        <p role="status">If this email belongs to a Fourside account, you’ll receive a reset link. It expires in 30 minutes.</p>
+        <p>Check your inbox and spam folder. If the email hasn’t arrived after a few minutes, check the address and try again.</p>
+        <button className="link justify-self-start" onClick={() => setDone(false)}>Try another email</button>
+      </div> :
         <Form className="panel max-w-lg" submit={token ? 'Reset password' : 'Send reset link'} action={async data => {
           if (token && data.get('password') !== data.get('confirm')) throw Error('The passwords do not match.')
           await http.post('/api/auth/' + (token ? 'reset' : 'forgot'), token ?
             { email: params.get('email'), token, password: data.get('password') } : { email: data.get('email') })
-          history.replaceState(null, '', '/recover')
+          if (token) {
+            // Drop the reset fragment and refresh the browser's expired session state.
+            window.location.replace('/login?passwordUpdated=1')
+            return
+          }
           setDone(true)
         }}>
           {token ? <>
@@ -186,6 +195,7 @@ export function Recovery() {
             <Field label="Confirm password" type="password" name="confirm" autoComplete="new-password" />
           </> : <Field label="Account email" name="email" type="email" autoComplete="email" />}
         </Form>}
+      {token && <a className="link block mt-5" href="/recover">Request a new link</a>}
       <Link className="link inline-block mt-5" to="/login">Back to login</Link>
     </Screen>
   )

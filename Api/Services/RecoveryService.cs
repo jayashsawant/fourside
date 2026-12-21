@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Net.Mail;
+using System.Threading.Channels;
 
 namespace Api.Services;
 
@@ -12,31 +13,93 @@ public interface IResetMail
     Task Send(string email, string token);
 }
 
-public class ResetMail(IConfiguration config) : IResetMail
+// Keep credentials on the server and never forward the API key to a redirect.
+public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients) : IResetMail
 {
-    public bool Ready => !string.IsNullOrWhiteSpace(config["Mail:Host"]) &&
-        !string.IsNullOrWhiteSpace(config["Mail:From"]) &&
-        Uri.TryCreate(config["Mail:WebUrl"], UriKind.Absolute, out var url) &&
-        (url.Scheme == "https" || url.IsLoopback && url.Scheme == "http");
+    private string? BrevoKey => config["Mail:BrevoApiKey"]?.Trim();
+    private string? Sender => config["Mail:From"]?.Trim();
+    private string? WebUrl => (config["Mail:WebUrl"] ?? config["RENDER_EXTERNAL_URL"])?.Trim().TrimEnd('/');
+
+    public bool Ready =>
+        (!string.IsNullOrWhiteSpace(BrevoKey) || !string.IsNullOrWhiteSpace(config["Mail:Host"])) &&
+        MailAddress.TryCreate(Sender, out var from) && from.Address == Sender &&
+        Uri.TryCreate(WebUrl, UriKind.Absolute, out var url) &&
+        (url.Scheme == "https" || url.IsLoopback && url.Scheme == "http") &&
+        url.UserInfo.Length == 0 && url.PathAndQuery == "/" && url.Fragment.Length == 0;
 
     public async Task Send(string email, string token)
     {
-        // Use a configured origin. Fragments stay out of HTTP logs.
-        var link = config["Mail:WebUrl"]!.TrimEnd('/') + "/recover#email=" + Uri.EscapeDataString(email)
+        if (!Ready) throw new InvalidOperationException("Recovery mail settings are incomplete.");
+        // The configured origin is independent of request headers. Fragments stay out of server logs.
+        var link = WebUrl + "/recover#email=" + Uri.EscapeDataString(email)
             + "&token=" + Uri.EscapeDataString(token);
-        using var mail = new MailMessage(config["Mail:From"]!, email, "Reset your Fourside password",
-            $"Use this link within 30 minutes to reset your password.\n\n{link}\n\nIgnore this email if you did not request it.");
+        const string subject = "Reset your Fourside password";
+        var body = $"Use this link within 30 minutes to reset your Fourside password.\n\n{link}\n\n"
+            + "If you didn't request this change, ignore this email. Never share this link.";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        if (!string.IsNullOrWhiteSpace(BrevoKey))
+        {
+            using var client = clients.CreateClient("RecoveryMail");
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.brevo.com/v3/smtp/email");
+            request.Headers.Add("api-key", BrevoKey);
+            request.Content = JsonContent.Create(new
+            {
+                sender = new { name = "Fourside", email = Sender },
+                to = new[] { new { email } },
+                subject,
+                textContent = body
+            });
+            using var response = await client.SendAsync(request, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            return;
+        }
+
+        using var mail = new MailMessage(Sender!, email, subject, body);
         using var smtp = new SmtpClient(config["Mail:Host"], config.GetValue("Mail:Port", 587))
         {
             EnableSsl = true, Credentials = new NetworkCredential(config["Mail:User"], config["Mail:Password"])
         };
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await smtp.SendMailAsync(mail, timeout.Token);
     }
 }
 
-public class RecoveryService(UserManager<AppUser> users, AccountLimits limits, AppDbContext db,
-    IResetMail mail, ILogger<RecoveryService> log)
+// Keep provider latency out of the public response for both known and unknown addresses.
+public sealed class RecoveryQueue(ResetMail transport, ILogger<RecoveryQueue> log) : BackgroundService, IResetMail
+{
+    private readonly Channel<(string Email, string Token)> pending =
+        Channel.CreateBounded<(string, string)>(new BoundedChannelOptions(64) { SingleReader = true });
+    public bool Ready => transport.Ready;
+
+    public Task Send(string email, string token)
+    {
+        if (!pending.Writer.TryWrite((email, token)))
+            log.LogWarning("Recovery mail queue is full.");
+        return Task.CompletedTask;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var item in pending.Reader.ReadAllAsync(stoppingToken))
+        {
+            try
+            {
+                await transport.Send(item.Email, item.Token);
+                log.LogInformation("Password reset message accepted by the email provider.");
+            }
+            catch (HttpRequestException ex)
+            {
+                log.LogWarning("Brevo rejected a password reset message. HTTP status {Status}. Check the API key and verified sender.", (int?)ex.StatusCode);
+            }
+            catch (Exception ex)
+            {
+                // Never log a provider response, recipient, reset link or credential.
+                log.LogWarning("Password reset delivery failed ({ErrorType}).", ex.GetType().Name);
+            }
+        }
+    }
+}
+
+public class RecoveryService(UserManager<AppUser> users, AccountLimits limits, AppDbContext db, IResetMail mail)
 {
     public async Task Request(string email)
     {
@@ -45,11 +108,7 @@ public class RecoveryService(UserManager<AppUser> users, AccountLimits limits, A
         var user = await users.FindByEmailAsync(email.Trim());
         if (user?.Email == null) return;
         var token = await users.GeneratePasswordResetTokenAsync(user);
-        try { await mail.Send(user.Email, token); }
-        catch (Exception e) when (e is SmtpException or OperationCanceledException or FormatException)
-        {
-            log.LogWarning("Recovery mail delivery failed. Check the mail service.");
-        }
+        await mail.Send(user.Email, token);
     }
 
     public async Task Reset(string email, string token, string password)

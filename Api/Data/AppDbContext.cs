@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +20,9 @@ public class AuditEntry
 }
 
 public class AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? accessor = null)
-    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
+    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

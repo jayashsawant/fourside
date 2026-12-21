@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using System.Threading.RateLimiting;
 using Api.Data;
@@ -21,7 +22,18 @@ services.AddControllers(o => o.Filters.Add<RequestErrorFilter>())
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 services.AddHttpContextAccessor();
 services.AddScoped<RecoveryService>();
-services.AddSingleton<IResetMail, ResetMail>();
+services.AddHttpClient("RecoveryMail")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RedactLoggedHeaders(new[] { "api-key" });
+services.AddSingleton<ResetMail>();
+services.AddSingleton<RecoveryQueue>();
+services.AddSingleton<IResetMail>(sp => sp.GetRequiredService<RecoveryQueue>());
+services.AddHostedService(sp => sp.GetRequiredService<RecoveryQueue>());
+if (builder.Environment.IsProduction())
+{
+    // Render's local filesystem is ephemeral. Keep Identity reset links valid across deployments.
+    services.AddDataProtection().SetApplicationName("Fourside.Production").PersistKeysToDbContext<AppDbContext>();
+}
 services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromMinutes(30));
 services.AddScoped<AccountService>();
 services.AddSingleton<AccountLimits>();

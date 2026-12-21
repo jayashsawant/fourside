@@ -24,3 +24,20 @@ Verify /healthz, /api/public/settings, /login, the dashboard after a reload,
 and both live hubs after deployment. Registration should remain closed until
 fees and payment details have been checked. Avoid releases during live bidding
 or scoring. On deployment failure restore the last compatible Render build.
+
+## Password recovery
+
+For password recovery on Render Free, set Mail__BrevoApiKey to a Brevo API
+key and Mail__From to the verified sender address in the service environment.
+Use server secrets only. Render supplies RENDER_EXTERNAL_URL. Set Mail__WebUrl
+to the public HTTPS origin when using a custom domain. Elsewhere you can omit
+the API key and use Mail__Host, Mail__User and Mail__Password with STARTTLS
+instead. Mail__Port defaults to 587.
+
+Reset links expire after 30 minutes and become invalid after use. The web
+service sends messages in the background. Check Render logs for provider
+acceptance or rejection and Brevo transactional logs for actual delivery.
+A generic success response protects account privacy. Test without real
+addresses using Tests/RecoveryMailTests.cs. Production stores its ASP.NET
+Data Protection key ring in PostgreSQL so links survive host restarts.
+Restrict DataProtectionKeys to the application and database administrators.
