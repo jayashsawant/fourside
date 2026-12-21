@@ -1,0 +1,26 @@
+name: Fourside
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fourside-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test Auction.slnx -c Release
+      - run: docker build -t fourside:check .
+      - name: Check the image includes the production site
+        run: docker run --rm --entrypoint sh fourside:check -c 'test -s /app/wwwroot/index.html && test -s /app/Api.dll'

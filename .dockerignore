@@ -1,0 +1,16 @@
+**
+!global.json
+!Api/
+!Api/**
+!frontend/
+!frontend/**
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.env*
+**/secrets.json
+**/appsettings.*.json
+**/*.key
+**/*.pfx
+**/*.pem
