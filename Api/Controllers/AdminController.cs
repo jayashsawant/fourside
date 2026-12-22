@@ -16,6 +16,11 @@ public class AdminController(SiteService site, FranchiseService teams) : Control
     public Task<SettingsDto> UpdateSettings(SettingsEdit edit) => site.Update(edit);
 
     [RequestSizeLimit(600 * 1024)]
+    [HttpPut("settings/with-qr")]
+    public Task<SettingsDto> UpdateWithQr([FromForm] SettingsEdit edit, [FromForm] ImageUpload upload) =>
+        site.Update(edit, upload.Image);
+
+    [RequestSizeLimit(600 * 1024)]
     [HttpPut("settings/qr")]
     public Task<SettingsDto> Upload([FromForm] ImageUpload upload) => site.Upload(upload.Image);
 

@@ -7,7 +7,7 @@ import { LiveAuction } from './LiveAuction'
 import { Overview, Auction, useOverview } from './Overview'
 import { Directory } from './Directory'
 import { Teams } from './Roster'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { cache, http, origin, pages, settingsPath, useData, type Settings, type Page } from './api'
 import { Field, Form, Load, Picture } from './ui'
@@ -25,69 +25,97 @@ const numeric = {
 function SettingsEditor() {
   const query = useData<Settings>(path)
   const [version, setVersion] = useState(0)
-  async function refresh() {
-    await cache.invalidateQueries({ queryKey: [settingsPath] })
-    await cache.invalidateQueries({ queryKey: [path] })
-  }
+  const [file, setFile] = useState<File>()
+  const [preview, setPreview] = useState<string>()
+  useEffect(() => {
+    if (!file || file.size > 512000) {
+      setPreview(undefined)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
   async function save(data: FormData) {
+    const paymentUpiId = String(data.get('paymentUpiId') ?? '').trim()
+    const registrationOpen = data.has('registrationOpen')
+    const image = data.get('image')
+    const upload = image instanceof File && image.name !== ''
+    if (registrationOpen && !paymentUpiId) throw Error('Enter a UPI ID before opening registration.')
+    if (registrationOpen && !upload && !query.data?.paymentQrImageUrl)
+      throw Error('Choose a payment QR image before opening registration.')
+    if (upload && (!image.size || image.size > 512000))
+      throw Error('Choose a non-empty QR image up to 500 KB.')
+
     const values = Object.fromEntries(Object.keys(numeric).map((key) => [key, Number(data.get(key))]))
-    await http.put(path, {
-      ...values,
-      paymentUpiId: data.get('paymentUpiId'),
-      registrationOpen: data.has('registrationOpen'),
-    })
-    await refresh()
-  }
-  async function upload(data: FormData) {
-    if ((data.get('image') as File).size > 512000) throw Error('Choose an image up to 500 KB.')
-    await http.put(path + '/qr', data)
-    await refresh()
+    data.set('registrationOpen', String(registrationOpen))
+    const result = upload
+      ? await http.put<Settings>(path + '/with-qr', data)
+      : await http.put<Settings>(path, { ...values, paymentUpiId, registrationOpen })
+    cache.setQueryData([path], result.data)
+    cache.setQueryData([settingsPath], result.data)
+    setFile(undefined)
     setVersion((v) => v + 1)
   }
+
   return (
     <Load query={query}>
       {(s) => (
-        <div className="split">
-          <Form className="panel" submit="Save settings" success="Settings updated." action={save}>
-            <h2>Tournament settings</h2>
-            {Object.entries(numeric).map(([key, label]) => {
-              const fee = key.endsWith('Fee')
-              return (
-                <Field
-                  key={key}
-                  name={key}
-                  type="number"
-                  min={fee ? 0 : 1}
-                  step={fee ? 0.01 : 1}
-                  label={label}
-                  defaultValue={s[key as keyof typeof numeric]}
-                />
-              )
-            })}
-            <Field optional name="paymentUpiId" label="UPI ID" defaultValue={s.paymentUpiId} />
-            <label className="flex items-center gap-3">
-              <input type="checkbox" name="registrationOpen" defaultChecked={s.registrationOpen} />
-              Registration open
-            </label>
-            <small>Upload the QR code and set a UPI ID before opening registration.</small>
-          </Form>
-          <Form className="panel" action={upload} submit="Upload QR" success="QR code updated.">
-            <h2>Google Pay QR</h2>
-            {s.paymentQrImageUrl && (
-              <Picture
-                key={version}
-                src={origin + s.paymentQrImageUrl + '?v=' + version}
-                alt="Current QR code"
+        <Form className="panel payment-settings" submit="Save settings"
+          success={s.registrationOpen ? 'Settings saved. Registration is open.' : 'Settings saved. Registration is closed.'}
+          action={save}>
+          <div className="split" key={version}>
+            <section className="grid min-w-0 gap-4">
+              <h2>Tournament settings</h2>
+              {Object.entries(numeric).map(([key, label]) => {
+                const fee = key.endsWith('Fee')
+                return (
+                  <Field
+                    key={key}
+                    name={key}
+                    type="number"
+                    min={fee ? 0 : 1}
+                    step={fee ? 0.01 : 1}
+                    label={label}
+                    defaultValue={s[key as keyof typeof numeric]}
+                  />
+                )
+              })}
+            </section>
+            <section className="grid min-w-0 content-start gap-4">
+              <h2>Registration payment</h2>
+              <Field optional name="paymentUpiId" label="UPI ID" defaultValue={s.paymentUpiId} />
+              <Field
+                optional
+                type="file"
+                label="Payment QR image"
+                accept="image/png,image/jpeg,image/webp"
+                name="image"
+                aria-describedby="qr-help"
+                onChange={(e) => setFile(e.currentTarget.files?.[0])}
               />
-            )}
-            <Field
-              type="file"
-              label="QR image (up to 500 KB)"
-              accept="image/png,image/jpeg,image/webp"
-              name="image"
-            />
-          </Form>
-        </div>
+              <small id="qr-help">PNG, JPEG or WebP up to 500 KB. Save settings uploads the selected image.</small>
+              {file ? (
+                file.size > 512000 || !file.size
+                  ? <div role="alert">Choose a non-empty QR image up to 500 KB.</div>
+                  : <div className="payment-qr">
+                      <strong>New QR selected · Save to apply</strong>
+                      {preview && <img src={preview} alt="Selected payment QR preview" />}
+                    </div>
+              ) : s.paymentQrImageUrl ? (
+                <div className="payment-qr">
+                  <strong>Saved payment QR</strong>
+                  <Picture src={origin + s.paymentQrImageUrl + '?v=' + version} alt="Current QR code" />
+                </div>
+              ) : <small>No QR saved yet. Choose an image to open registration.</small>}
+              <label className="registration-switch">
+                <input type="checkbox" name="registrationOpen" defaultChecked={s.registrationOpen} />
+                Registration open
+              </label>
+            </section>
+          </div>
+        </Form>
       )}
     </Load>
   )

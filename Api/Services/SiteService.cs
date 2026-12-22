@@ -11,8 +11,10 @@ public class SiteService(AppDbContext db)
 
     public async Task<SettingsDto> Settings() => ToDto(await db.Settings.SingleAsync());
 
-    public async Task<SettingsDto> Update(SettingsEdit edit)
+    public async Task<SettingsDto> Update(SettingsEdit edit, IFormFile? qr = null)
     {
+        // Validate the upload before locking the row, then publish all payment details together.
+        var image = qr == null ? null : await Images.Read(qr);
         // Hold the same row lock as squad and budget updates while checking capacity.
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Settings.ExecuteUpdateAsync(set => set.SetProperty(s => s.UpdatedAt, DateTime.UtcNow));
@@ -30,8 +32,10 @@ public class SiteService(AppDbContext db)
             throw new RequestError("Reduce existing starting lineups before lowering the playing team size.", 409);
         if (edit.SquadSize < edit.PlayingTeamSize)
             throw new RequestError("Squad size must cover the playing team.");
-        if (edit.RegistrationOpen && (s.PaymentQrImage == null || string.IsNullOrWhiteSpace(edit.PaymentUpiId)))
-            throw new RequestError("Upload a QR image and provide a UPI ID before opening registration.");
+        if (edit.RegistrationOpen && string.IsNullOrWhiteSpace(edit.PaymentUpiId))
+            throw new RequestError("Enter a UPI ID before opening registration.");
+        if (edit.RegistrationOpen && image == null && s.PaymentQrImage == null)
+            throw new RequestError("Choose a payment QR image before opening registration.");
         s.PlayerRegistrationFee = edit.PlayerRegistrationFee;
         s.OwnerFranchiseFee = edit.OwnerFranchiseFee;
         s.SquadSize = edit.SquadSize;
@@ -39,6 +43,11 @@ public class SiteService(AppDbContext db)
         if (edit.MaxTeams < await db.Franchises.CountAsync())
             throw new RequestError("Maximum teams cannot be lower than the number of approved owners.");
         s.MaxTeams = edit.MaxTeams;
+        if (image != null)
+        {
+            s.PaymentQrImage = image.Bytes;
+            s.PaymentQrContentType = image.ContentType;
+        }
         s.PaymentUpiId = edit.PaymentUpiId?.Trim() ?? "";
         s.RegistrationOpen = edit.RegistrationOpen;
         s.UpdatedAt = DateTime.UtcNow;

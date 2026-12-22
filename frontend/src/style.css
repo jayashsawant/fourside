@@ -259,6 +259,30 @@ input::file-selector-button {
   color: #8d2323;
   background: #ffede8;
 }
+.payment-settings fieldset {
+  min-width: 0;
+}
+.payment-settings .registration-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.payment-qr {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #899b915c;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.payment-qr img {
+  max-height: 220px;
+  max-width: 100%;
+  background: white;
+  object-fit: contain;
+}
 .proof {
   max-height: 520px;
   object-fit: contain;
