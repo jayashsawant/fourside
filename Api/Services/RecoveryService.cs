@@ -16,12 +16,16 @@ public interface IResetMail
 // Keep credentials on the server and never forward the API key to a redirect.
 public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients) : IResetMail
 {
+    private readonly bool useGmail = config["Mail:GmailCredentials"] is not null;
+    private readonly GmailResetMail? gmail = GmailResetMail.Parse(config["Mail:GmailCredentials"]);
+    public string Provider => useGmail ? "Gmail" : !string.IsNullOrWhiteSpace(BrevoKey) ? "Brevo" : "SMTP";
     private string? BrevoKey => config["Mail:BrevoApiKey"]?.Trim();
-    private string? Sender => config["Mail:From"]?.Trim();
+    private string? Sender => useGmail ? gmail?.Sender : config["Mail:From"]?.Trim();
     private string? WebUrl => (config["Mail:WebUrl"] ?? config["RENDER_EXTERNAL_URL"])?.Trim().TrimEnd('/');
 
     public bool Ready =>
-        (!string.IsNullOrWhiteSpace(BrevoKey) || !string.IsNullOrWhiteSpace(config["Mail:Host"])) &&
+        (useGmail ? gmail is not null :
+            !string.IsNullOrWhiteSpace(BrevoKey) || !string.IsNullOrWhiteSpace(config["Mail:Host"])) &&
         MailAddress.TryCreate(Sender, out var from) && from.Address == Sender &&
         Uri.TryCreate(WebUrl, UriKind.Absolute, out var url) &&
         (url.Scheme == "https" || url.IsLoopback && url.Scheme == "http") &&
@@ -37,6 +41,12 @@ public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients)
         var body = $"Use this link within 30 minutes to reset your Fourside password.\n\n{link}\n\n"
             + "If you didn't request this change, ignore this email. Never share this link.";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        if (gmail is not null)
+        {
+            using var client = clients.CreateClient("RecoveryMail");
+            await gmail.Send(client, Sender!, email, subject, body, timeout.Token);
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(BrevoKey))
         {
             using var client = clients.CreateClient("RecoveryMail");
@@ -84,11 +94,15 @@ public sealed class RecoveryQueue(ResetMail transport, ILogger<RecoveryQueue> lo
             try
             {
                 await transport.Send(item.Email, item.Token);
-                log.LogInformation("Password reset message accepted by the email provider.");
+                log.LogInformation("Password reset message accepted by the email provider. Provider {Provider}", transport.Provider);
+            }
+            catch (GmailDeliveryException ex)
+            {
+                log.LogWarning("Gmail password reset {Stage} failed. HTTP status {Status}.", ex.Stage, ex.Status);
             }
             catch (HttpRequestException ex)
             {
-                log.LogWarning("Brevo rejected a password reset message. HTTP status {Status}. Check the API key and verified sender.", (int?)ex.StatusCode);
+                log.LogWarning("{Provider} password reset request failed. HTTP status {Status}.", transport.Provider, (int?)ex.StatusCode);
             }
             catch (Exception ex)
             {

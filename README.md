@@ -27,16 +27,26 @@ or scoring. On deployment failure restore the last compatible Render build.
 
 ## Password recovery
 
-For password recovery on Render Free, set Mail__BrevoApiKey to a Brevo API
-key and Mail__From to the verified sender address in the service environment.
-Use server secrets only. Render supplies RENDER_EXTERNAL_URL. Set Mail__WebUrl
-to the public HTTPS origin when using a custom domain. Elsewhere you can omit
-the API key and use Mail__Host, Mail__User and Mail__Password with STARTTLS
-instead. Mail__Port defaults to 587.
+### Password recovery
+
+For Gmail, enable Gmail API in the sender's Google Cloud project. Authorize
+only gmail.send with offline access. Set the private Render variable
+Mail__GmailCredentials to one compact JSON object containing from (the
+authorized mailbox), client_id, client_secret and refresh_token. Use the
+same Google OAuth client for consent and refresh. A downloaded Google
+client file by itself is insufficient. Never commit credentials or place
+them in browser settings. Save and deploy the environment change.
+
+Gmail takes precedence while this setting is present. Invalid Gmail
+configuration or failed delivery never resends through another provider.
+Remove the setting to use Mail__BrevoApiKey with Mail__From, or configure
+Mail__Host, Mail__User, Mail__Password and Mail__From for STARTTLS on hosts
+with SMTP access. Mail__Port defaults to 587. Render supplies RENDER_EXTERNAL_URL.
+For a custom domain set Mail__WebUrl to the public HTTPS origin.
 
 Reset links expire after 30 minutes and become invalid after use. The web
 service sends messages in the background. Check Render logs for provider
-acceptance or rejection and Brevo transactional logs for actual delivery.
+acceptance or rejection. Check the recipient mailbox for delivery.
 A generic success response protects account privacy. Test without real
 addresses using Tests/RecoveryMailTests.cs. Production stores its ASP.NET
 Data Protection key ring in PostgreSQL so links survive host restarts.

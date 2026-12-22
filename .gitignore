@@ -17,6 +17,8 @@ build/
 !.env.example
 appsettings.Local.json
 secrets.json
+client_secret*.json
+credentials.json
 *.pfx
 *.pem
 *.key

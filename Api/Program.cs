@@ -24,7 +24,7 @@ services.AddHttpContextAccessor();
 services.AddScoped<RecoveryService>();
 services.AddHttpClient("RecoveryMail")
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-    .RedactLoggedHeaders(new[] { "api-key" });
+    .RedactLoggedHeaders(new[] { "api-key", "Authorization" });
 services.AddSingleton<ResetMail>();
 services.AddSingleton<RecoveryQueue>();
 services.AddSingleton<IResetMail>(sp => sp.GetRequiredService<RecoveryQueue>());
