@@ -17,6 +17,7 @@ const PublicScoreboard = lazy(() => import('./Scoreboard').then((m) => ({ defaul
 const Spectator = lazy(() => import('./LiveAuction').then((m) => ({ default: m.Spectator })))
 const Clubs = lazy(() => import('./Clubs').then(m=>({default:m.Clubs})))
 const Dashboard = lazy(() => import('./Dashboard').then((m) => ({ default: m.Dashboard })))
+const Devices = lazy(() => import('./Devices'))
 
 function App() {
   const [dark, setDark] = useState(()=> {
@@ -58,17 +59,20 @@ function App() {
   const location = useLocation()
   const session = useSession()
   const active = session === 'active'
-  const [signOutWarning, setSignOutWarning] = useState(false)
-  async function signOut() {
-    setSignOutWarning(!(await logout()))
+  const [signOutWarning, setSignOutWarning] = useState('')
+  async function signOut(everywhere = false) {
+    const ok = await logout(everywhere)
+    setSignOutWarning(ok ? '' : everywhere
+      ? 'Signed out locally. Other devices may still be signed in. Reconnect and try Log out of all devices again.'
+      : 'Signed out locally. The server could not confirm logout. You can remove this session from Manage devices on another browser.')
   }
   useEffect(() => {
     setOpen(false)
     window.scrollTo(0, 0)
   }, [location])
-  if (session === 'checking' && /^\/(dashboard|login|register)\/?$/i.test(location.pathname))
+  if (session === 'checking' && /^\/(dashboard|devices|login|register)\/?$/i.test(location.pathname))
     return <main className="wrap my-8" role="status">Checking your session…</main>
-  if (session === 'offline' && /^\/dashboard\/?$/i.test(location.pathname))
+  if (session === 'offline' && /^\/(dashboard|devices)\/?$/i.test(location.pathname))
     return (
       <main className="wrap my-8">
         <div role="alert">Couldn’t verify your session. Check your connection and try again.</div>
@@ -101,6 +105,7 @@ function App() {
                 {title}
               </NavLink>
             ))}
+            {active && <NavLink to="/devices">Manage devices</NavLink>}
             <button className="theme-toggle" aria-label="Dark mode" aria-pressed={dark} onClick={()=>setDark(!dark)}>
               {dark?'☀':'☾'}<span className="min-[1181px]:hidden"> {dark?'Light':'Dark'} mode</span>
             </button>
@@ -111,7 +116,7 @@ function App() {
                 <Link className="font-bold text-sm" to="/dashboard">
                   Dashboard
                 </Link>
-                <button className="link text-sm" title="Sign out on all devices" onClick={signOut}>
+                <button className="link text-sm" title="Log out of this browser" onClick={() => void signOut()}>
                   Log out
                 </button>
               </>
@@ -140,9 +145,8 @@ function App() {
       </header>
       {signOutWarning && (
         <div role="alert" className="wrap mt-4">
-          Signed out of this tab. We couldn’t confirm sign-out on other devices. Sign in again and log out
-          when connected.{' '}
-          <button className="link" onClick={() => setSignOutWarning(false)}>
+          {signOutWarning}{' '}
+          <button className="link" onClick={() => setSignOutWarning('')}>
             Dismiss
           </button>
         </div>
@@ -168,6 +172,7 @@ function App() {
           <Route path="auction" element={<Spectator />} />
           <Route path="teams" element={<Clubs/>}/>
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="devices" element={active ? <Devices signOut={signOut} /> : <Navigate to="/login" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

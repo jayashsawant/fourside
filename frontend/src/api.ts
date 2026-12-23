@@ -140,14 +140,16 @@ export async function login(values: object) {
     update('active', data)
   })
 }
-export async function logout() {
+export async function logout(everywhere = false) {
   const previous = access
   // A non-secret flag prevents automatic sign-in if logout fails while offline.
   signOutMarker(true)
   update('guest')
   if (!previous) return true
   return exclusive(async () => {
-    const revoke = (jwt: string) => auth.post('logout', null, { headers: { Authorization: 'Bearer ' + jwt } })
+    const revoke = (jwt: string) => auth.post(everywhere ? 'logout-all' : 'logout', null, {
+      headers: { Authorization: 'Bearer ' + jwt },
+    })
     try {
       await revoke(previous.token)
       return true

@@ -24,7 +24,7 @@ public partial class RegistrationTests
         using var other = factory.CreateClient();
         await Login(other, name);
         (await other.GetAsync("/api/me")).EnsureSuccessStatusCode();
-        (await client.PostAsync("/api/auth/logout", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/auth/logout-all", null)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/me")).StatusCode);
         if (name != "admin") (await admin.GetAsync("/api/me")).EnsureSuccessStatusCode();

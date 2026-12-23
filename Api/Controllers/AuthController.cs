@@ -34,16 +34,37 @@ public class AuthController(AccountService accounts, RegistrationService registr
     public Task<RegistrationReceipt> Owner([FromForm] RegistrationForm form) =>
         accounts.Register(form, RegistrationType.Owner);
 
+    private Guid AccountId => Guid.Parse(User.FindFirst("sub")!.Value);
+    private Guid SessionId => Guid.Parse(User.FindFirst("sid")!.Value);
+
+    [Authorize, HttpGet("sessions"), ResponseCache(NoStore = true)]
+    public Task<DeviceInfo[]> Sessions() => accounts.Devices(User);
+
+    [Authorize, HttpDelete("sessions/{id:guid}")]
+    public async Task Revoke(Guid id)
+    {
+        if (id == SessionId) throw new RequestError("Use Log out for this device.");
+        await accounts.Logout(AccountId, id);
+    }
+
     [Authorize, HttpPost("logout")]
     public async Task Logout()
     {
-        await accounts.Logout(Guid.Parse(User.FindFirst("sub")!.Value));
+        await accounts.Logout(AccountId, SessionId);
+        Response.Cookies.Delete(CookieName, RefreshOptions());
+    }
+
+    [Authorize, HttpPost("logout-all")]
+    public async Task LogoutAll()
+    {
+        await accounts.LogoutAll(AccountId);
         Response.Cookies.Delete(CookieName, RefreshOptions());
     }
 
     [ResponseCache(NoStore = true)]
     [HttpPost("login")]
-    public async Task<TokenResponse> Login(LoginRequest request) => SetSession(await accounts.Login(request));
+    public async Task<TokenResponse> Login(LoginRequest request) =>
+        SetSession(await accounts.Login(request, Request.Headers.UserAgent.ToString(), Request.Cookies[CookieName]));
 
     [ResponseCache(NoStore = true)]
     [HttpPost("refresh")]
@@ -51,7 +72,7 @@ public class AuthController(AccountService accounts, RegistrationService registr
     {
         // A cross-origin browser must pass the allowlisted CORS preflight to send this header.
         if (Request.Headers["X-Fourside-Refresh"] != "1") return StatusCode(403);
-        var session = await accounts.Refresh(Request.Cookies[CookieName]);
+        var session = await accounts.Refresh(Request.Cookies[CookieName], Request.Headers.UserAgent.ToString());
         if (session == null) return Unauthorized();
         return SetSession(session);
     }

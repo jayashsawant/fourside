@@ -113,9 +113,16 @@ public class FoundationTests : IDisposable
             db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = membership.Id });
             await db.SaveChangesAsync();
             var version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.SecurityStamp)));
+            var sid = Guid.NewGuid();
+            db.RefreshGrants.Add(new RefreshGrant
+            {
+                Id = Guid.NewGuid().ToString(), SessionId = sid, UserId = user.Id, Role = role,
+                StampVersion = version, ExpiresAt = DateTime.UtcNow.AddDays(7)
+            });
+            await db.SaveChangesAsync();
             var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
             var token = new JwtSecurityToken("auction-api", "auction-web", [new Claim("role", role),
-                new Claim("sub", user.Id.ToString()), new Claim("sessionVersion", version)],
+                new Claim("sub", user.Id.ToString()), new Claim("sessionVersion", version), new Claim("sid", sid.ToString())],
                 expires: DateTime.UtcNow.AddMinutes(minutes),
                 signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",

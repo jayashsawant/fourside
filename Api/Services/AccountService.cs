@@ -10,10 +10,13 @@ using Microsoft.IdentityModel.Tokens;
 namespace Api.Services;
 
 public record IssuedSession(TokenResponse Access, string RefreshToken, DateTime RefreshExpiresAt);
+public record DeviceInfo(Guid SessionId, string Device, DateTime? LastActiveAt, DateTime SignedInAt, bool Current);
 
 public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfiguration config,
     AccountLimits limits, TimeProvider clock)
 {
+    private const int SessionDays = 7;
+
     public async Task<RegistrationReceipt> Register(RegistrationForm form, RegistrationType type)
     {
         limits.Check("registration", form.Email);
@@ -70,24 +73,70 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
 
     public async Task<bool> IsCurrent(ClaimsPrincipal principal)
     {
-        if (!Guid.TryParse(principal.FindFirst("sub")?.Value, out var id)) return false;
+        if (!Guid.TryParse(principal.FindFirst("sub")?.Value, out var id) ||
+            !Guid.TryParse(principal.FindFirst("sid")?.Value, out var sid)) return false;
+        var now = clock.GetUtcNow().UtcDateTime;
         var role = principal.FindFirst("role")?.Value;
         var current = await (from u in db.Users
                              join membership in db.UserRoles on u.Id equals membership.UserId
                              join r in db.Roles on membership.RoleId equals r.Id
-                             where u.Id == id && r.Name == role
-                             select new { u.SecurityStamp, u.ScoringSession }).SingleOrDefaultAsync();
+                             join g in db.RefreshGrants on u.Id equals g.UserId
+                             where u.Id == id && r.Name == role && g.Role == role &&
+                                   g.SessionId == sid && !g.Consumed && g.ExpiresAt > now
+                             select new { u.SecurityStamp, u.ScoringSession, g.LastActiveAt }).SingleOrDefaultAsync();
         if (current?.SecurityStamp == null ||
             principal.FindFirst("sessionVersion")?.Value != Version(current.SecurityStamp)) return false;
 
-        return role != Roles.ScoreCounter ||
-            (Guid.TryParse(principal.FindFirst("session")?.Value, out var session)
-                && session == current.ScoringSession);
+        if (role == Roles.ScoreCounter && (!Guid.TryParse(principal.FindFirst("session")?.Value, out var session)
+            || session != current.ScoringSession)) return false;
+
+        // Polling dashboards should not write on every authenticated request.
+        var cutoff = now.AddMinutes(-1);
+        if (current.LastActiveAt == null || current.LastActiveAt < cutoff)
+            await db.RefreshGrants.Where(g => g.UserId == id && g.SessionId == sid && !g.Consumed &&
+                    (g.LastActiveAt == null || g.LastActiveAt < cutoff))
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.LastActiveAt, now));
+        return true;
     }
 
-    public async Task Logout(Guid id)
+    public async Task<DeviceInfo[]> Devices(ClaimsPrincipal principal)
+    {
+        var id = Guid.Parse(principal.FindFirst("sub")!.Value);
+        var sid = Guid.Parse(principal.FindFirst("sid")!.Value);
+        var version = principal.FindFirst("sessionVersion")!.Value;
+        var role = principal.FindFirst("role")!.Value;
+        Guid? scoring = Guid.TryParse(principal.FindFirst("session")?.Value, out var s) ? s : null;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var active = await db.RefreshGrants.AsNoTracking()
+            .Where(g => g.UserId == id && !g.Consumed && g.ExpiresAt > now && g.Role == role &&
+                        g.StampVersion == version && g.ScoringSession == scoring)
+            .OrderByDescending(g => g.SessionId == sid).ThenByDescending(g => g.LastActiveAt ?? DateTime.MinValue)
+            .Select(g => new { g.SessionId, g.Device, g.LastActiveAt, g.ExpiresAt }).ToArrayAsync();
+        // The deadline is fixed at login and never moves during refresh.
+        return active.Select(g => new DeviceInfo(g.SessionId, g.Device ?? "Earlier browser session",
+            g.LastActiveAt, g.ExpiresAt.AddDays(-SessionDays), g.SessionId == sid)).ToArray();
+    }
+
+    // Rotation inserts a successor. Serialize it with revocation on a stable row so a
+    // concurrent logout can't miss the just-issued cookie. SQLite serializes writers.
+    private async Task LockAccount(Guid id)
+    {
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {id} FOR UPDATE");
+    }
+
+    public async Task Logout(Guid id, Guid sid)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
+        await LockAccount(id);
+        await db.RefreshGrants.Where(g => g.UserId == id && g.SessionId == sid).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+    }
+
+    public async Task LogoutAll(Guid id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await LockAccount(id);
         var user = await users.FindByIdAsync(id.ToString());
         if (user == null) throw new RequestError("Session expired.", 401);
         if (!(await users.UpdateSecurityStampAsync(user)).Succeeded)
@@ -96,7 +145,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         await tx.CommitAsync();
     }
 
-    public async Task<IssuedSession> Login(LoginRequest request)
+    public async Task<IssuedSession> Login(LoginRequest request, string agent, string? previous)
     {
         limits.Check("login", request.Email);
         var user = await users.FindByEmailAsync(request.Email.Trim());
@@ -106,10 +155,17 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         var role = (await users.GetRolesAsync(user)).Single();
         var now = clock.GetUtcNow().UtcDateTime;
         await db.RefreshGrants.Where(g => g.ExpiresAt <= now).ExecuteDeleteAsync();
-        return await Issue(user, role, Guid.NewGuid(), now.AddDays(7));
+        if (previous?.Length == 64)
+        {
+            var key = Version(previous);
+            var replaced = await db.RefreshGrants.Where(g => g.UserId == user.Id && g.Id == key)
+                .Select(g => (Guid?)g.SessionId).SingleOrDefaultAsync();
+            if (replaced.HasValue) await Logout(user.Id, replaced.Value);
+        }
+        return await Issue(user, role, Guid.NewGuid(), now.AddDays(SessionDays), DeviceName(agent));
     }
 
-    public async Task<IssuedSession?> Refresh(string? secret)
+    public async Task<IssuedSession?> Refresh(string? secret, string agent)
     {
         if (secret?.Length != 64) return null;
         var key = Version(secret);
@@ -117,6 +173,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         await using var tx = await db.Database.BeginTransactionAsync();
         var grant = await db.RefreshGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == key && g.ExpiresAt > now);
         if (grant == null) return null;
+        await LockAccount(grant.UserId);
 
         // Atomic consumption prevents two requests from issuing successors to the same cookie.
         var consumed = await db.RefreshGrants.Where(g => g.Id == key && !g.Consumed)
@@ -125,22 +182,35 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         if (consumed != 1 || user?.SecurityStamp == null || Version(user.SecurityStamp) != grant.StampVersion ||
             user.ScoringSession != grant.ScoringSession || !await users.IsInRoleAsync(user, grant.Role))
         {
-            await db.RefreshGrants.Where(g => g.SessionId == grant.SessionId).ExecuteDeleteAsync();
+            await db.RefreshGrants.Where(g => g.UserId == grant.UserId && g.SessionId == grant.SessionId).ExecuteDeleteAsync();
             await tx.CommitAsync();
             return null;
         }
-        var next = await Issue(user, grant.Role, grant.SessionId, grant.ExpiresAt);
+        var next = await Issue(user, grant.Role, grant.SessionId, grant.ExpiresAt, grant.Device ?? DeviceName(agent));
         await tx.CommitAsync();
         return next;
     }
 
-    private async Task<IssuedSession> Issue(AppUser user, string role, Guid sessionId, DateTime refreshExpiresAt)
+    private static string DeviceName(string agent)
+    {
+        bool Has(string token) => agent.Contains(token, StringComparison.OrdinalIgnoreCase);
+        var platform = Has("iPhone") ? "iPhone" : Has("iPad") || Has("Macintosh") && Has("Mobile/") ? "iPad" :
+            Has("Android") ? "Android" : Has("Windows") ? "Windows" : Has("CrOS") ? "ChromeOS" :
+            Has("Macintosh") ? "macOS" : Has("Linux") ? "Linux" : "unknown device";
+        var browser = Has("Edg/") || Has("EdgA/") || Has("EdgiOS/") ? "Edge" :
+            Has("SamsungBrowser/") ? "Samsung Internet" : Has("OPR/") ? "Opera" :
+            Has("Firefox/") || Has("FxiOS/") ? "Firefox" : Has("Chrome/") || Has("CriOS/") ? "Chrome" :
+            Has("Safari/") ? "Safari" : "Browser";
+        return $"{browser} on {platform}";
+    }
+
+    private async Task<IssuedSession> Issue(AppUser user, string role, Guid sessionId, DateTime refreshExpiresAt, string device)
     {
         var version = Version(user.SecurityStamp!);
         var claims = new List<Claim>
         {
             new("sub", user.Id.ToString()), new("role", role), new("email", user.Email!),
-            new("sessionVersion", version), new("jti", Guid.NewGuid().ToString())
+            new("sessionVersion", version), new("sid", sessionId.ToString()), new("jti", Guid.NewGuid().ToString())
         };
         if (role == Roles.ScoreCounter)
         {
@@ -157,6 +227,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         db.RefreshGrants.Add(new RefreshGrant
         {
             Id = Version(secret), SessionId = sessionId, UserId = user.Id, Role = role,
+            Device = device, LastActiveAt = clock.GetUtcNow().UtcDateTime,
             StampVersion = version, ScoringSession = user.ScoringSession, ExpiresAt = refreshExpiresAt
         });
         await db.SaveChangesAsync();

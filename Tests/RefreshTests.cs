@@ -66,7 +66,7 @@ public partial class RegistrationTests
         using var browser = Browser();
         var first = Cookie(await SignIn(browser));
         var second = Cookie(await SignIn(browser));
-        var logout = await admin.PostAsync("/api/auth/logout", null);
+        var logout = await admin.PostAsync("/api/auth/logout-all", null);
         logout.EnsureSuccessStatusCode();
         Assert.Equal("fourside.refresh=", Cookie(logout));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Refresh(browser, first)).StatusCode);

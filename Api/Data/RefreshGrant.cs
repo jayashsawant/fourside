@@ -5,6 +5,8 @@ public class RefreshGrant
 {
     public string Id { get; set; } = "";
     public Guid SessionId { get; set; }
+    public string? Device { get; set; }
+    public DateTime? LastActiveAt { get; set; }
     public Guid UserId { get; set; }
     public string Role { get; set; } = "";
     public string StampVersion { get; set; } = "";

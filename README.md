@@ -27,6 +27,13 @@ or scoring. On deployment failure restore the last compatible Render build.
 
 ## Password recovery
 
+### Browser sessions
+
+Apply the additive DeviceActivity migration before deploying. Existing
+refresh cookies obtain a session-bound access token on renewal. Each
+login has independent logout. Manage devices is available at /devices.
+Account-wide logout and password resets invalidate all sessions.
+
 ### Password recovery
 
 For Gmail, enable Gmail API in the sender's Google Cloud project. Authorize

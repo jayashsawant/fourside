@@ -17,7 +17,7 @@ export function SignIn() {
         <Field name="email" type="email" label="Email" autoComplete="email" />
         <Field name="password" type="password" label="Password" autoComplete="current-password" />
         <Link className="link" to="/recover">Forgot password?</Link>
-        <small>Logging out signs you out on all devices.</small>
+        <small>Log out ends this browser session. Use Manage devices to sign out elsewhere.</small>
       </Form>
       <Link className="link inline-block mt-5" to="/register">
         Register for the tournament
