@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { cache, http, message, money, useData, type Row, type Details } from './api'
 import { Load, Picture } from './ui'
@@ -63,7 +63,7 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
               )}
               <p>{new Date(row.submittedAt).toLocaleString('en-IN')}</p>
               <strong>
-                {money(row.amountDeclared)} · {row.transactionId}
+                {row.isDemo?'Test entry':money(row.amountDeclared)} · {row.transactionId}
               </strong>
               {row.rejectionReason && <p>{row.rejectionReason}</p>}
               {row.status === 'Pending' && (
@@ -73,7 +73,7 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
                       {choice === 'approve' ? (
                         <div>
                           <strong>
-                            Approve {money(row.amountDeclared)} for {profile.fullName}?
+                            Approve {row.isDemo?'test entry':money(row.amountDeclared)} for {profile.fullName}?
                           </strong>
                           <p>This unlocks the {row.type.toLowerCase()} dashboard. Rejected entries can submit corrected proof.</p>
                         </div>
@@ -110,7 +110,7 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
                     </div>
                   ) : (
                     <>
-                      <p>Verify the payment in your UPI history. Rejected entries can submit corrected proof.</p>
+                      <p>{row.isDemo?'Test registration. No payment required.':'Verify the payment in your UPI history. Rejected entries can submit corrected proof.'}</p>
                       <div className="flex flex-wrap gap-3">
                         <button className="btn lime" onClick={() => setChoice('approve')}>
                           Approve
@@ -126,7 +126,7 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
               )}
             </section>
             <section className="panel">
-              <h2>Payment proof</h2>
+              <h2>{row.isDemo?'Sample image':'Payment proof'}</h2>
               <ProtectedImage alt="Payment screenshot" url={screenshotUrl} />
             </section>
           </div>
@@ -196,7 +196,7 @@ export function Queue() {
                     {row.type} · {row.status}
                   </span>
                   <span>
-                    {money(row.amountDeclared)} · {row.transactionId}
+                    {row.isDemo?'Test entry':money(row.amountDeclared)} · {row.transactionId}
                   </span>
                   <span className="md:text-right">View details ↗</span>
                 </button>

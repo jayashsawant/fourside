@@ -5,8 +5,9 @@ import { Load, Screen } from './ui'
 import { Share } from './Sharing'
 
 type Player = {id:string;name:string;position:string;number:number;price:number|null;photo:boolean}
-type Club = {id:string;name:string;owner:string;logo:boolean;players:Player[]}
-type Stats = {id:string;goals:number;assists:number;awards:number;appearances:number}
+import { Shirt, type Colours } from './Kit'
+type Club = Colours & {id:string;name:string;owner:string;logo:boolean;players:Player[]}
+type Stats = {id:string;goals:number;assists:number;awards:number;appearances:number;yellow:number;red:number;cleanSheets:number;goalsConceded:number;goalkeeperMatches:number}
 
 export function Clubs(){
   const [params,setParams]=useSearchParams()
@@ -32,7 +33,7 @@ export function Clubs(){
         <div className={selected?'':'split'}>
           {visible.map(c=><section key={c.id} className="panel">
             <div className="flex flex-wrap gap-4 items-center">
-              {photo(c.id,c.name,c.logo)}
+              <Shirt kit={c}/>{photo(c.id,c.name,c.logo)}
               <div><h2 className="mb-1">{c.name}</h2><p>{c.owner} · Playing owner</p></div>
             </div>
             {selected ? <>
@@ -51,6 +52,8 @@ export function Clubs(){
                     {(['appearances','goals','assists','awards'] as const).map(k=>
                       <div key={k}><b className="block text-xl">{row?.[k]??0}</b><small className="capitalize">{k==='appearances'?'Played':k}</small></div>)}
                   </div>
+                  {row && <p className="mt-3 text-sm">{row.yellow} yellow · {row.red} red
+                    {row.goalkeeperMatches>0 && ' · '+row.cleanSheets+' clean sheets · '+row.goalsConceded+' conceded'}</p>}
                 </article>
               })}</div>
             </> : <>

@@ -17,31 +17,39 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
 {
     private const int SessionDays = 7;
 
-    public async Task<RegistrationReceipt> Register(RegistrationForm form, RegistrationType type)
+    public async Task<RegistrationReceipt> Register(RegistrationForm form, RegistrationType type, Guid? signedIn = null)
     {
         limits.Check("registration", form.Email);
         if (type == RegistrationType.Player && string.IsNullOrWhiteSpace(form.Position))
             throw new RequestError("Position is required for players.");
 
-        var settings = await db.Settings.Select(s => new { s.RegistrationOpen, s.PlayerRegistrationFee, s.OwnerFranchiseFee })
+        var settings = await db.Settings.Select(s => new { s.RegistrationOpen, s.Demo, s.PlayerRegistrationFee, s.OwnerFranchiseFee })
             .SingleAsync();
         if (!settings.RegistrationOpen) throw new RequestError("Registration is closed.", 409);
         var email = form.Email.Trim();
         var transactionId = form.TransactionId.Trim().ToUpperInvariant();
-        if (await users.FindByEmailAsync(email) != null)
-            throw new RequestError("Email already registered.", 409);
+        var existing = await users.FindByEmailAsync(email);
+        if (!form.Join && string.IsNullOrWhiteSpace(form.Password)) throw new RequestError("Password is required.");
+        if (existing != null && (!form.Join || existing.Id != signedIn || !await users.IsInRoleAsync(existing, type.ToString())
+            || await db.Registrations.AnyAsync(r => r.UserId == existing.Id)))
+            throw new RequestError("Email already registered. Sign in to enter another tournament with the same role.", 409);
+        if (form.Join && existing == null)
+            throw new RequestError("Use the email of your signed-in account.", 409);
         if (await db.Registrations.AnyAsync(r => r.TransactionId == transactionId))
             throw new RequestError("Transaction ID already used.", 409);
 
         var image = await Images.Read(form.Screenshot);
         // Identity saves immediately. Include those writes in the same transaction as payment proof.
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var user = new AppUser { Email = email, UserName = email };
-        var result = await users.CreateAsync(user, form.Password);
-        if (!result.Succeeded)
-            throw new RequestError(string.Join(" ", result.Errors.Select(e => e.Description)));
-        if (!(await users.AddToRoleAsync(user, type.ToString())).Succeeded)
-            throw new InvalidOperationException("Registration role unavailable.");
+        var user = existing ?? new AppUser { Email = email, UserName = email };
+        if (existing == null)
+        {
+            var result = await users.CreateAsync(user, form.Password!);
+            if (!result.Succeeded)
+                throw new RequestError(string.Join(" ", result.Errors.Select(e => e.Description)));
+            if (!(await users.AddToRoleAsync(user, type.ToString())).Succeeded)
+                throw new InvalidOperationException("Registration role unavailable.");
+        }
 
         if (type == RegistrationType.Player)
         {
@@ -57,7 +65,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
 
         var registration = new Registration
         {
-            UserId = user.Id, Type = type, Status = RegistrationStatus.Pending,
+            UserId = user.Id, Type = type, IsDemo = settings.Demo, Status = RegistrationStatus.Pending,
             TransactionId = transactionId, ScreenshotBytes = image.Bytes, ScreenshotContentType = image.ContentType,
             AmountDeclared = type == RegistrationType.Player ? settings.PlayerRegistrationFee : settings.OwnerFranchiseFee
         };

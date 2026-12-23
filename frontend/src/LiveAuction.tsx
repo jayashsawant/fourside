@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { HubConnectionBuilder } from '@microsoft/signalr'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { Sponsors } from './Community'
 import { cache, http, message, origin, useData } from './api'
 import { Load, Picture, Screen } from './ui'
 
@@ -99,6 +100,7 @@ export function LiveAuction({ mode }: { mode: Mode }) {
 export function Spectator() {
   return (
     <Screen title="Live auction" kicker="Fourside">
+      <Sponsors/>
       <div className="projector"><LiveAuction mode="watch" /></div>
     </Screen>
   )

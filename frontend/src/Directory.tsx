@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { http, message, money, useData } from './api'
 import { Load, Form, Field } from './ui'
@@ -11,6 +11,7 @@ interface Member {
   email: string
   phone: string
   status: string
+  isDemo: boolean
   fee: number
   position?: string
   jerseySize?: string
@@ -217,7 +218,7 @@ export function Directory({ player, totals }: { player: boolean; totals?: Totals
                       </td>
                       <td>{m.franchise || 'Unassigned'}</td>
                       <td>
-                        {m.status} · {money(m.fee)}
+                        {m.status} · {m.isDemo?'Test entry':money(m.fee)}
                       </td>
                       <td>
                         <button className="link" onClick={() => setSelected(m)}>

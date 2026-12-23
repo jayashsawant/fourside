@@ -131,6 +131,9 @@ namespace Api.Migrations
                     b.Property<DateTime?>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("EndsAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -185,6 +188,48 @@ namespace Api.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Audit");
+                });
+
+            modelBuilder.Entity("Api.Data.Bulletin", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("Away")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("Home")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Image")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Mime")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CupId", "SeasonId", "Created");
+
+                    b.ToTable("Bulletins");
                 });
 
             modelBuilder.Entity("Api.Data.ContentPage", b =>
@@ -248,6 +293,32 @@ namespace Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Api.Data.FanVote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SeasonId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("Votes");
+                });
+
             modelBuilder.Entity("Api.Data.Fixture", b =>
                 {
                     b.Property<Guid>("Id")
@@ -268,6 +339,9 @@ namespace Api.Migrations
 
                     b.Property<bool>("Completed")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
 
                     b.Property<long>("ElapsedMs")
                         .HasColumnType("bigint");
@@ -351,6 +425,9 @@ namespace Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("LineupVersion")
                         .HasColumnType("uuid");
 
@@ -384,15 +461,89 @@ namespace Api.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Pattern")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Shirt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Trim")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerUserId")
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("CupId", "OwnerUserId")
                         .IsUnique();
 
                     b.ToTable("Franchises");
+                });
+
+            modelBuilder.Entity("Api.Data.InboxRead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("Through")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CupId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("Reads");
+                });
+
+            modelBuilder.Entity("Api.Data.LedgerLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTime>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Memo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CupId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("Ledger");
                 });
 
             modelBuilder.Entity("Api.Data.MatchEvent", b =>
@@ -460,6 +611,9 @@ namespace Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasColumnType("text");
@@ -476,7 +630,9 @@ namespace Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId")
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CupId", "UserId")
                         .IsUnique();
 
                     b.ToTable("Owners");
@@ -496,6 +652,9 @@ namespace Api.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("FranchiseId")
                         .IsConcurrencyToken()
@@ -542,12 +701,14 @@ namespace Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AuctionNumber")
-                        .IsUnique();
-
                     b.HasIndex("FranchiseId");
 
-                    b.HasIndex("UserId")
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CupId", "AuctionNumber")
+                        .IsUnique();
+
+                    b.HasIndex("CupId", "UserId")
                         .IsUnique();
 
                     b.ToTable("Players");
@@ -610,6 +771,12 @@ namespace Api.Migrations
                     b.Property<DateTime?>("CheckedIn")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("PublishImage")
                         .HasColumnType("boolean");
 
@@ -653,10 +820,12 @@ namespace Api.Migrations
 
                     b.HasIndex("ReviewedByUserId");
 
-                    b.HasIndex("TransactionId")
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CupId", "TransactionId")
                         .IsUnique();
 
-                    b.HasIndex("UserId")
+                    b.HasIndex("CupId", "UserId")
                         .IsUnique();
 
                     b.ToTable("Registrations");
@@ -676,6 +845,9 @@ namespace Api.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -700,6 +872,8 @@ namespace Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CupId");
+
                     b.ToTable("Tournaments");
 
                     b.HasData(
@@ -707,6 +881,7 @@ namespace Api.Migrations
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000001"),
                             CreatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc),
+                            CupId = new Guid("00000000-0000-0000-0000-000000000000"),
                             Description = "",
                             IsActive = true,
                             Name = "4v4 Football",
@@ -721,6 +896,12 @@ namespace Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("AuctionAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("AutoDelay")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("BasePrice")
                         .HasColumnType("integer");
 
@@ -729,6 +910,15 @@ namespace Api.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DelayWarning")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Demo")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("MaxTeams")
                         .HasColumnType("integer");
@@ -769,6 +959,9 @@ namespace Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CupId")
+                        .IsUnique();
+
                     b.HasIndex("TournamentId")
                         .IsUnique();
 
@@ -778,7 +971,10 @@ namespace Api.Migrations
                         new
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000002"),
+                            AutoDelay = false,
                             CreatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc),
+                            CupId = new Guid("00000000-0000-0000-0000-000000000000"),
+                            Demo = false,
                             MaxTeams = 8,
                             OwnerFranchiseFee = 0m,
                             PaymentUpiId = "",
@@ -998,8 +1194,8 @@ namespace Api.Migrations
             modelBuilder.Entity("Api.Data.Franchise", b =>
                 {
                     b.HasOne("Api.Data.AppUser", null)
-                        .WithOne()
-                        .HasForeignKey("Api.Data.Franchise", "OwnerUserId")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1016,8 +1212,8 @@ namespace Api.Migrations
             modelBuilder.Entity("Api.Data.OwnerProfile", b =>
                 {
                     b.HasOne("Api.Data.AppUser", null)
-                        .WithOne()
-                        .HasForeignKey("Api.Data.OwnerProfile", "UserId")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1029,8 +1225,8 @@ namespace Api.Migrations
                         .HasForeignKey("FranchiseId");
 
                     b.HasOne("Api.Data.AppUser", null)
-                        .WithOne()
-                        .HasForeignKey("Api.Data.PlayerProfile", "UserId")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1052,8 +1248,8 @@ namespace Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Api.Data.AppUser", null)
-                        .WithOne()
-                        .HasForeignKey("Api.Data.Registration", "UserId")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

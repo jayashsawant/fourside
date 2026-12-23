@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
@@ -9,7 +9,7 @@ public class DirectoryService(AppDbContext db)
     {
         // Use the amount recorded at registration, even after a fee change.
         var groups = await db.Registrations.GroupBy(r => new { r.Type, r.Status })
-            .Select(g => new { g.Key.Type, g.Key.Status, Count = g.Count(), Amount = g.Sum(r => r.AmountDeclared) })
+            .Select(g => new { g.Key.Type, g.Key.Status, Count = g.Count(), Amount = g.Sum(r => r.IsDemo ? 0m : r.AmountDeclared) })
             .ToListAsync();
 
         Totals Count(RegistrationType role)
@@ -47,7 +47,7 @@ public class DirectoryService(AppDbContext db)
                orderby name, r.UserId
                select new Member(r.Id, r.UserId, name, user.Email!, phone, r.Status, r.AmountDeclared,
                    (int?)p.AuctionNumber, p.Position, p.JerseySize, (Guid?)f.Id ?? p.FranchiseId,
-                   franchise, p.Photo != null || f.Logo != null);
+                   franchise, p.Photo != null || f.Logo != null, r.IsDemo);
     }
 
     public async Task<MemberPage> List(RegistrationType type, RegistrationStatus? status, string? search, int page)

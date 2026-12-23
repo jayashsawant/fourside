@@ -13,7 +13,7 @@ public class RegistrationService(AppDbContext db, StandingsCache cache)
             && (!type.HasValue || r.Type == type)
         orderby r.SubmittedAt descending
         select new ReviewDto(r.Id, r.UserId, u.Email!, r.Type, r.Status, r.TransactionId,
-            r.AmountDeclared, r.SubmittedAt, r.ReviewedAt, r.ReviewedByUserId, r.RejectionReason);
+            r.AmountDeclared, r.SubmittedAt, r.ReviewedAt, r.ReviewedByUserId, r.RejectionReason, r.IsDemo);
 
     public Task<List<ReviewDto>> List(RegistrationStatus? status, RegistrationType? type) =>
         Queue(status: status, type: type).ToListAsync();

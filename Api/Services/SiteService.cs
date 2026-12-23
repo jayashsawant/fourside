@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
@@ -7,7 +7,7 @@ public class SiteService(AppDbContext db)
 {
     private static SettingsDto ToDto(TournamentSettings s) => new(s.PlayerRegistrationFee,
         s.OwnerFranchiseFee, s.SquadSize, s.PlayingTeamSize, s.MaxTeams, s.PaymentUpiId,
-        s.RegistrationOpen, s.PaymentQrImage == null ? null : "/api/public/settings/qr");
+        s.RegistrationOpen, s.PaymentQrImage == null ? null : "/api/public/settings/qr", s.Demo);
 
     public async Task<SettingsDto> Settings() => ToDto(await db.Settings.SingleAsync());
 
@@ -32,9 +32,9 @@ public class SiteService(AppDbContext db)
             throw new RequestError("Reduce existing starting lineups before lowering the playing team size.", 409);
         if (edit.SquadSize < edit.PlayingTeamSize)
             throw new RequestError("Squad size must cover the playing team.");
-        if (edit.RegistrationOpen && string.IsNullOrWhiteSpace(edit.PaymentUpiId))
+        if (!s.Demo && edit.RegistrationOpen && string.IsNullOrWhiteSpace(edit.PaymentUpiId))
             throw new RequestError("Enter a UPI ID before opening registration.");
-        if (edit.RegistrationOpen && image == null && s.PaymentQrImage == null)
+        if (!s.Demo && edit.RegistrationOpen && image == null && s.PaymentQrImage == null)
             throw new RequestError("Choose a payment QR image before opening registration.");
         s.PlayerRegistrationFee = edit.PlayerRegistrationFee;
         s.OwnerFranchiseFee = edit.OwnerFranchiseFee;

@@ -7,8 +7,9 @@ public static class Stages
     public const string Final = "Final";
 }
 
-public class Fixture
+public class Fixture : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid? WalkoverWinner { get; set; }
     public DateTime? FinishedAt { get; set; }
     public Guid? AwardId { get; set; }

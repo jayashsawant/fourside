@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
@@ -23,9 +23,12 @@ public class AuctionClock(IServiceScopeFactory scopes, ILogger<AuctionClock> log
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var open = await db.Lots.AsNoTracking().SingleOrDefaultAsync(l => l.State == LotState.Open, stop);
+                var open = await db.Lots.IgnoreQueryFilters().AsNoTracking()
+                    .Where(l => !l.Archived && l.State == LotState.Open)
+                    .OrderBy(l => l.EndsAt).FirstOrDefaultAsync(stop);
                 if (open != null)
                 {
+                    db.CupId = open.CupId;
                     delay = open.EndsAt - DateTime.UtcNow;
                     if (delay <= TimeSpan.Zero)
                     {

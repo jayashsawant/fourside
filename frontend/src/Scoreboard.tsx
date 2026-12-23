@@ -5,6 +5,7 @@ import { useData } from './api'
 import { Load, Screen } from './ui'
 import { stageName, scorePath, useScoreUpdates, type Board, type MatchLog } from './scores'
 
+import { Sponsors } from './Community'
 export function clockText(ms: number) {
   const seconds = Math.floor(Math.max(0, ms) / 1000)
   return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
@@ -88,7 +89,7 @@ export function ScoreHeader({ game, received, online }: { game: Board; received:
 export function Timeline({ game, edit }: { game: Board; edit?: (event: MatchLog) => void }) {
   return (
     <section className="panel">
-      <h2>Match events</h2>
+      <h2>{edit?'Match events':'Live commentary'}</h2>
       {!game.events.length && <p>No events recorded.</p>}
       <ol className="divide-y divide-stone-200">
         {game.events.map((event) => {
@@ -106,6 +107,7 @@ export function Timeline({ game, edit }: { game: Board; edit?: (event: MatchLog)
                   {secondYellow ? 'Second yellow → Red card' : actions[event.action]}
                   {event.teamId && ' · ' + team.name}
                 </strong>
+                {!edit && !event.voided && event.action==='Goal' && <p>{event.playerName || team.name} scores{event.playerName?' for '+team.name:''}!</p>}
                 {event.teamId && (
                   <p>
                     {event.playerName
@@ -135,6 +137,12 @@ export function Timeline({ game, edit }: { game: Board; edit?: (event: MatchLog)
 }
 
 export function PublicScoreboard() {
+  const [tv,setTV]=useState(false)
+  useEffect(()=>{
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setTV(false)}
+    window.addEventListener('keydown',escape)
+    return ()=>window.removeEventListener('keydown',escape)
+  },[])
   const { id } = useParams()
   const online = useScoreUpdates()
   const query = useData<Board>(scorePath + id, online ? 15000 : 3000)
@@ -144,6 +152,7 @@ export function PublicScoreboard() {
         <Link className="link" to="/fixtures">
           ← Fixtures
         </Link>
+        <button className="link" onClick={()=>setTV(true)}>TV mode</button>
         {document.fullscreenEnabled && (
           <button
             className="link"
@@ -159,10 +168,12 @@ export function PublicScoreboard() {
       </div>
       <Load query={query}>
         {(game) => (
-          <div className="grid gap-6">
+          <div className={tv?'tv-board':'grid gap-6'}>
+            {tv && <button className="link self-end" onClick={()=>setTV(false)}>Exit TV mode</button>}
             <ScoreHeader game={game} received={query.dataUpdatedAt} online={online} />
-            {game.status==='Finished' && game.events.length>0 && <ResultCard game={game}/>}
-            <Timeline game={game} />
+            <Sponsors />
+            {!tv && game.status==='Finished' && game.events.length>0 && <ResultCard game={game}/>}
+            {!tv && <Timeline game={game} />}
           </div>
         )}
       </Load>

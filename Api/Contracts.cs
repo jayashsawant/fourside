@@ -13,7 +13,8 @@ public class RegistrationForm
     [Required, MaxLength(150)] public string Name { get; set; } = "";
     [Required, Phone, MaxLength(30)] public string Phone { get; set; } = "";
     [Required, EmailAddress, MaxLength(256)] public string Email { get; set; } = "";
-    [Required, MaxLength(256)] public string Password { get; set; } = "";
+    [MaxLength(256)] public string? Password { get; set; }
+    public bool Join { get; set; }
     [MaxLength(60)] public string? Position { get; set; }
     [MaxLength(20)] public string? JerseySize { get; set; }
     [Required, MaxLength(100)] public string TransactionId { get; set; } = "";
@@ -29,7 +30,7 @@ public record MeDto(Guid UserId, string Email, string Role, RegistrationStatus? 
     string? RejectionReason, ProfileDto? Profile, FranchiseDto? Franchise);
 public record ReviewDto(Guid Id, Guid UserId, string Email, RegistrationType Type,
     RegistrationStatus Status, string TransactionId, decimal AmountDeclared, DateTime SubmittedAt,
-    DateTime? ReviewedAt, Guid? ReviewedByUserId, string? RejectionReason);
+    DateTime? ReviewedAt, Guid? ReviewedByUserId, string? RejectionReason, bool IsDemo);
 public record ReviewDetails(ReviewDto Registration, ProfileDto Profile, Guid? FranchiseId, string ScreenshotUrl);
 
 public record OwnerEdit([Required] string Name, [Required] string OwnerName, [Required, Phone] string OwnerContactNumber);
@@ -44,4 +45,4 @@ public record SettingsEdit(
     [Range(1, 1000)] int MaxTeams, string? PaymentUpiId, bool RegistrationOpen);
 public record SettingsDto(decimal PlayerRegistrationFee, decimal OwnerFranchiseFee,
     int SquadSize, int PlayingTeamSize, int MaxTeams, string PaymentUpiId,
-    bool RegistrationOpen, string? PaymentQrImageUrl);
+    bool RegistrationOpen, string? PaymentQrImageUrl, bool Demo = false);

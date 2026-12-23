@@ -22,8 +22,10 @@ public class RequestErrorFilter : IExceptionFilter
             DbUpdateException { InnerException: PostgresException { SqlState: "23505" } pg } =>
                 new RequestError(pg.ConstraintName switch
                 {
-                    "IX_Registrations_TransactionId" => "Transaction ID already used.",
-                    "IX_Franchises_OwnerUserId" => "Owner already has a franchise.",
+                    "IX_FanVote_SeasonId_UserId" or "IX_Votes_SeasonId_UserId" => "Refresh to see your vote.",
+                    "IX_Ledger_CupId_RequestId" => "Ledger entry already saved.",
+                    "IX_Registrations_CupId_TransactionId" => "Transaction ID already used.",
+                    "IX_Franchises_CupId_OwnerUserId" => "Owner already has a franchise.",
                     _ => "Email already registered."
                 }, 409),
             _ => null

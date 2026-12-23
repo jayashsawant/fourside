@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { localPreview, http, login, money, origin, settingsPath, useData, useSession, type Settings } from './api'
+import { cache, type Me, localPreview, http, login, money, origin, settingsPath, useData, useSession, type Settings } from './api'
 import { Field, Form, Load, Picture, Screen, Tabs } from './ui'
 
 export function SignIn() {
@@ -28,16 +28,21 @@ export function SignIn() {
 
 export function Register() {
   const [testId] = useState(() => 'TEST-' + Math.random().toString(36).slice(2).toUpperCase())
-  const testing = localPreview
   const settings = useData<Settings>(settingsPath)
+  const testing = localPreview || settings.data?.demo
+  const signedIn = useSession() === 'active'
+  const profile = useData<Me>('/api/me', 0, signedIn)
+  const member = signedIn ? profile.data : undefined
   const [params, setParams] = useSearchParams()
-  const role = params.get('role') === 'owner' ? 'Owner' : 'Player'
+  const role = member ? member.role : params.get('role') === 'owner' ? 'Owner' : 'Player'
   const select = (value: string) => setParams({ role: value.toLowerCase() }, { replace: true })
   const player = role === 'Player'
   const navigate = useNavigate()
-  if (useSession() === 'active') return <Navigate to="/dashboard" replace />
+  if (signedIn && !member) return <Load query={profile}>{()=>null}</Load>
+  if (member && (member.status || !['Owner','Player'].includes(member.role))) return <Navigate to="/dashboard" replace />
 
   async function submit(data: FormData) {
+    if (member) data.set('join','true')
     const file = data.get('screenshot') as File
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
       throw Error('Choose a JPEG, PNG or WebP screenshot.')
@@ -52,11 +57,12 @@ export function Register() {
     if (compressed.size > 512000) throw Error('Choose a smaller screenshot. The upload limit is 500 KB.')
     data.set('screenshot', compressed, 'payment.jpg')
     await http.post('/api/auth/register-' + role.toLowerCase(), data)
-    navigate('/login?registered', { replace: true })
+    if (member) await cache.invalidateQueries({queryKey:['/api/me']})
+    navigate(member ? '/dashboard' : '/login?registered', { replace: true })
   }
   return (
     <Screen kicker="Join the tournament" title="Registration">
-      <Tabs items={['Player', 'Owner']} selected={role} select={select} />
+      {!member && <Tabs items={['Player', 'Owner']} selected={role} select={select} />}
       <Load query={settings}>
         {(s) => (
           <div className="split">
@@ -98,7 +104,7 @@ export function Register() {
                       screenshot.
                     </p>
                   )}
-                  {s.paymentQrImageUrl && (
+                  {!testing && s.paymentQrImageUrl && (
                     <div className="max-w-64 mx-auto">
                       <Picture
                         src={origin + s.paymentQrImageUrl}
@@ -106,7 +112,7 @@ export function Register() {
                       />
                     </div>
                   )}
-                  <strong className="text-center select-all">{s.paymentUpiId}</strong>
+                  <strong className="text-center select-all">{testing ? 'Test registration' : s.paymentUpiId}</strong>
                 </>
               )}
             </div>
@@ -120,8 +126,8 @@ export function Register() {
                 <h2>{role} details</h2>
                 <Field label="Full name" name="name" autoComplete="name" maxLength={150} />
                 <Field label="Phone" type="tel" name="phone" autoComplete="tel" />
-                <Field label="Email" type="email" name="email" autoComplete="email" />
-                <Field
+                <Field label="Email" type="email" name="email" autoComplete="email" readOnly={!!member} defaultValue={member?.email} />
+                {!member && <><Field
                   label="Create password"
                   type="password"
                   name="password"
@@ -129,7 +135,7 @@ export function Register() {
                   maxLength={256}
                   autoComplete="new-password"
                 />
-                <small>Use at least 10 characters with uppercase, lowercase, a number and a symbol.</small>
+                <small>Use at least 10 characters with uppercase, lowercase, a number and a symbol.</small></>}
                 {player && (
                   <>
                     <Field label="Playing position" name="position" maxLength={60} />

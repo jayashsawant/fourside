@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Api.Services;
 
 // The hub only signals changes. All scoring commands use authenticated HTTP.
-public class ScoreHub : Hub { }
+public class ScoreHub : CompetitionHub { }
 
 public record ClockCommand(Guid Version, [Range(0, 999)] int? HomePenalties = null,
     [Range(0, 999)] int? AwayPenalties = null);
@@ -167,6 +167,7 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
                 match.ElapsedMs = elapsed;
                 match.RunningSince = null;
                 await Finish(match, command);
+                await LateFinish.Adjust(db, match, now);
                 kind = MatchAction.Finish;
                 break;
             case "reopen" when match.Completed && match.StartedAt != null:
@@ -196,7 +197,7 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         cache.Invalidate();
-        await hub.Clients.All.SendAsync("ScoreChanged", id);
+        await hub.Clients.Group(db.CupId.ToString()).SendAsync("ScoreChanged", id);
     }
 
     public async Task Award(Guid id, Guid version, Guid? player)
@@ -218,7 +219,7 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
         match.AwardId = player;
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        await hub.Clients.All.SendAsync("ScoreChanged", id);
+        await hub.Clients.Group(db.CupId.ToString()).SendAsync("ScoreChanged", id);
     }
 
     public async Task Record(Guid id, Guid version, Guid actor, Guid? replace, PlayCommand? play)
@@ -282,6 +283,6 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
         CardRules.Exclusions(history, validate: true);
         await tx.CommitAsync();
         cache.Invalidate();
-        await hub.Clients.All.SendAsync("ScoreChanged", id);
+        await hub.Clients.Group(db.CupId.ToString()).SendAsync("ScoreChanged", id);
     }
 }

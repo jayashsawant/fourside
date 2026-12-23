@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, Link, NavLink, useLocation, Navigate } from 'react-router-dom'
-import { localPreview, cache, logout, pages, restoreSession, useSession } from './api'
+import { TournamentBar } from './TournamentBar'
+import { cupPath, localPreview, cache, logout, pages, restoreSession, useSession } from './api'
 import { Home, Content } from './Home'
 import './style.css'
 
@@ -17,6 +18,8 @@ const PublicScoreboard = lazy(() => import('./Scoreboard').then((m) => ({ defaul
 const Spectator = lazy(() => import('./LiveAuction').then((m) => ({ default: m.Spectator })))
 const Clubs = lazy(() => import('./Clubs').then(m=>({default:m.Clubs})))
 const Dashboard = lazy(() => import('./Dashboard').then((m) => ({ default: m.Dashboard })))
+const FanZone = lazy(() => import('./Community').then(m=>({default:m.FanZone})))
+const Inbox = lazy(() => import('./Community').then(m=>({default:m.Inbox})))
 const Devices = lazy(() => import('./Devices'))
 
 function App() {
@@ -70,9 +73,9 @@ function App() {
     setOpen(false)
     window.scrollTo(0, 0)
   }, [location])
-  if (session === 'checking' && /^\/(dashboard|devices|login|register)\/?$/i.test(location.pathname))
+  if (session === 'checking' && /^\/(dashboard|inbox|devices|login|register)\/?$/i.test(location.pathname))
     return <main className="wrap my-8" role="status">Checking your session…</main>
-  if (session === 'offline' && /^\/(dashboard|devices)\/?$/i.test(location.pathname))
+  if (session === 'offline' && /^\/(dashboard|inbox|devices)\/?$/i.test(location.pathname))
     return (
       <main className="wrap my-8">
         <div role="alert">Couldn’t verify your session. Check your connection and try again.</div>
@@ -143,6 +146,7 @@ function App() {
           </div>
         </div>
       </header>
+      <TournamentBar active={active} />
       {signOutWarning && (
         <div role="alert" className="wrap mt-4">
           {signOutWarning}{' '}
@@ -170,6 +174,8 @@ function App() {
           <Route path="fixtures" element={<Fixtures />} />
           <Route path="standings" element={<Standings />} />
           <Route path="auction" element={<Spectator />} />
+          <Route path="fans" element={<FanZone />} />
+          <Route path="inbox" element={active ? <Inbox /> : <Navigate to="/login" replace />} />
           <Route path="teams" element={<Clubs/>}/>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="devices" element={active ? <Devices signOut={signOut} /> : <Navigate to="/login" replace />} />
@@ -183,7 +189,7 @@ function App() {
 void restoreSession()
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={cache}>
-    <BrowserRouter>
+    <BrowserRouter basename={cupPath || '/'}>
       <App />
     </BrowserRouter>
   </QueryClientProvider>,

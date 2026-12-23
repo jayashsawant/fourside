@@ -27,12 +27,12 @@ public class AuthController(AccountService accounts, RegistrationService registr
     [RequestSizeLimit(600 * 1024)]
     [HttpPost("register-player")]
     public Task<RegistrationReceipt> Player([FromForm] RegistrationForm form) =>
-        accounts.Register(form, RegistrationType.Player);
+        accounts.Register(form, RegistrationType.Player, User.Identity?.IsAuthenticated == true ? AccountId : null);
 
     [RequestSizeLimit(600 * 1024)]
     [HttpPost("register-owner")]
     public Task<RegistrationReceipt> Owner([FromForm] RegistrationForm form) =>
-        accounts.Register(form, RegistrationType.Owner);
+        accounts.Register(form, RegistrationType.Owner, User.Identity?.IsAuthenticated == true ? AccountId : null);
 
     private Guid AccountId => Guid.Parse(User.FindFirst("sub")!.Value);
     private Guid SessionId => Guid.Parse(User.FindFirst("sid")!.Value);

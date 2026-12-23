@@ -5,7 +5,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Api.Services;
 
 // Only broadcast a refresh notification. All commands go through authorized HTTP endpoints.
-public class AuctionHub : Hub { }
+public abstract class CompetitionHub : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        var id = Context.GetHttpContext()?.Items["cup"] as Guid? ?? Guid.Empty;
+        await Groups.AddToGroupAsync(Context.ConnectionId, id.ToString());
+        await base.OnConnectedAsync();
+    }
+}
+
+public class AuctionHub : CompetitionHub { }
 
 public record Candidate(Guid Id, string Name, int Number, string Position, bool HasPhoto);
 public record BidView(string Team, int Amount, DateTime At);
@@ -111,7 +121,7 @@ public class AuctionService(AppDbContext db, IHubContext<AuctionHub> hub, Auctio
     private async Task Publish()
     {
         clock.Wake();
-        await hub.Clients.All.SendAsync("Changed");
+        await hub.Clients.Group(db.CupId.ToString()).SendAsync("Changed");
     }
 
     public async Task Start(StartLot request)

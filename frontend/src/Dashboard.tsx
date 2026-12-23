@@ -1,4 +1,5 @@
 import { lazy, useEffect, useRef, useState } from 'react'
+import { KitEditor } from './Kit'
 import { ProtectedImage } from './Queue'
 import { MyEntry, type Entry } from './Roster'
 import { Link, Navigate } from 'react-router-dom'
@@ -25,6 +26,10 @@ function Account() {
               <ScoringDesk />
             </Screen>
           )
+        if (!me.status) return <Screen kicker={me.role} title="Join this tournament">
+          <p>Your account has no registration in this tournament yet.</p>
+          <Link className="btn mt-5" to={'/register?role='+me.role.toLowerCase()}>Register as {me.role.toLowerCase()}</Link>
+        </Screen>
         if (me.status !== 'Approved' || !me.profile) {
           const title =
             me.status === 'Rejected'
@@ -117,7 +122,8 @@ function OwnerDashboard({ me, name }: { me: Me; name: string }) {
           </details>
         </section>
         {team && (
-          <div id="franchise">
+          <div id="franchise" className="grid gap-5">
+            <KitEditor />
             <Form
               className="panel"
               submit="Save franchise"

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 export type Status = 'Pending' | 'Approved' | 'Rejected'
 export type Role = 'Player' | 'Owner' | 'Admin' | 'ScoreCounter'
 export interface Settings {
+  demo?: boolean
   playerRegistrationFee: number
   ownerFranchiseFee: number
   squadSize: number
@@ -39,6 +40,7 @@ export interface Row {
   type: Role
   status: Status
   transactionId: string
+  isDemo: boolean
   amountDeclared: number
   submittedAt: string
   rejectionReason?: string
@@ -54,20 +56,22 @@ export interface Page {
 }
 export const pages = { about: 'About', 'tournament-details': 'Tournament details', rules: 'Rules' }
 export const money = (n: number) => '₹' + n.toLocaleString('en-IN')
-export const origin = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? window.location.origin : 'http://localhost:5080')).replace(/\/$/, '')
+export const cupPath = window.location.pathname.match(/^\/cup\/[\da-f-]{36}(?=\/|$)/i)?.[0] ?? ''
+export const server = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? window.location.origin : 'http://localhost:5080')).replace(/\/$/, '')
+export const origin = server + cupPath
 export const localPreview = import.meta.env.VITE_TEST_MODE === 'true' && origin === 'http://localhost:5097'
 export const http = axios.create({ baseURL: origin, timeout: 20000, allowAbsoluteUrls: false })
 export const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
 // Only the auth endpoints need cookies. Keep access tokens out of browser storage.
-const auth = axios.create({ baseURL: origin + '/api/auth', timeout: 15000, withCredentials: true })
+const auth = axios.create({ baseURL: server + '/api/auth', timeout: 15000, withCredentials: true })
 type Access = { token: string; expiresAt: string; sessionId: string }
 type SessionState = 'checking' | 'active' | 'guest' | 'expired' | 'offline'
 let access: Access | undefined
 let state: SessionState = 'checking'
 let timer: number
 let refreshing: Promise<void> | undefined
-const signedOut = 'fourside.signedOut:' + origin
+const signedOut = 'fourside.signedOut:' + server
 // Some privacy settings disable localStorage. Token handling must still work.
 function signOutMarker(value?: boolean) {
   try {
@@ -210,8 +214,9 @@ export function message(error: unknown) {
       'Request failed. Please try again.',
   )
 }
-export function useData<T>(path: string, interval = 0) {
+export function useData<T>(path: string, interval = 0, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [path],
     queryFn: async ({ signal }) => (await http.get<T>(path, { signal })).data,
     refetchInterval: interval || false,

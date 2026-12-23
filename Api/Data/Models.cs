@@ -1,10 +1,11 @@
-﻿namespace Api.Data;
+namespace Api.Data;
 
 public enum RegistrationType { Player, Owner }
 public enum RegistrationStatus { Pending, Approved, Rejected }
 
-public class Tournament
+public class Tournament : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
@@ -17,12 +18,17 @@ public class Tournament
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public class TournamentSettings
+public class TournamentSettings : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid TournamentId { get; set; }
     public decimal PlayerRegistrationFee { get; set; }
     public decimal OwnerFranchiseFee { get; set; }
+    public bool Demo { get; set; }
+    public bool AutoDelay { get; set; }
+    public string? DelayWarning { get; set; }
+    public DateTime? AuctionAt { get; set; }
     public int SquadSize { get; set; } = 6;
     // Every franchise reserves one place for its playing owner, at no auction cost.
     public int PlayerSlots => SquadSize - 1;
@@ -39,8 +45,9 @@ public class TournamentSettings
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public class PlayerProfile
+public class PlayerProfile : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public string FullName { get; set; } = "";
@@ -59,8 +66,9 @@ public class PlayerProfile
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public class OwnerProfile
+public class OwnerProfile : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public string FullName { get; set; } = "";
@@ -69,11 +77,13 @@ public class OwnerProfile
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public class Registration
+public class Registration : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public RegistrationType Type { get; set; }
+    public bool IsDemo { get; set; }
     public bool PublishImage { get; set; }
     public DateTime? CheckedIn { get; set; }
     public RegistrationStatus Status { get; set; }
@@ -87,12 +97,16 @@ public class Registration
     public Guid? ReviewedByUserId { get; set; }
 }
 
-public class Franchise
+public class Franchise : ICupRow
 {
+    public Guid CupId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string OwnerName { get; set; } = "";
     public string OwnerContactNumber { get; set; } = "";
+    public string Shirt { get; set; } = "#14573f";
+    public string Trim { get; set; } = "#d8fc72";
+    public string Pattern { get; set; } = "Solid";
     public byte[]? Logo { get; set; }
     public string? LogoType { get; set; }
     public string? LogoUrl { get; set; }

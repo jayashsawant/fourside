@@ -10,14 +10,14 @@ public class ClubService(AppDbContext db)
         // Dedicated projection keeps account IDs, contact details and payment data private.
         var teams = await (from t in db.Franchises join r in db.Registrations on t.OwnerUserId equals r.UserId
             where r.Status == RegistrationStatus.Approved orderby t.Name
-            select new { t.Id, t.Name, Owner = t.OwnerName, Logo = r.PublishImage && t.Logo != null }).ToListAsync();
+            select new { t.Id, t.Name, t.Shirt, t.Trim, t.Pattern, Owner = t.OwnerName, Logo = r.PublishImage && t.Logo != null }).ToListAsync();
         var players = await (from p in db.Players join r in db.Registrations on p.UserId equals r.UserId
             where p.FranchiseId != null && r.Status == RegistrationStatus.Approved orderby p.AuctionNumber
             select new { p.Id, p.FranchiseId, Name = p.FullName, p.Position, Number = p.AuctionNumber,
                 Photo = r.PublishImage && p.Photo != null,
                 Price = db.Lots.Where(l => l.State == LotState.Sold && l.PlayerId == p.Id && l.LeaderId == p.FranchiseId)
                     .Select(l => (int?)l.Price).FirstOrDefault() }).ToListAsync();
-        return teams.Select(t => new { t.Id, t.Name, t.Owner, t.Logo, Players = players.Where(p => p.FranchiseId == t.Id) });
+        return teams.Select(t => new { t.Id, t.Name, t.Owner, t.Logo, t.Shirt, t.Trim, t.Pattern, Players = players.Where(p => p.FranchiseId == t.Id) });
     }
 
     public async Task<ImageData> Image(Guid id)

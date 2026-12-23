@@ -51,7 +51,7 @@ public class StandingsService(AppDbContext db, FixtureService fixtures, IHubCont
         return game.HomePenalties > game.AwayPenalties ? game.Home : game.Away;
     }
 
-    public Task<TableView> Read() => cache.GetAsync(Fresh);
+    public Task<TableView> Read() => db.CupId == Guid.Empty ? cache.GetAsync(Fresh) : Fresh();
     private async Task<TableView> Fresh()
     {
         var schedule = await fixtures.List(null);
@@ -184,6 +184,6 @@ public class StandingsService(AppDbContext db, FixtureService fixtures, IHubCont
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         cache.Invalidate();
-        await hub.Clients.All.SendAsync("ScoreChanged", Guid.Empty);
+        await hub.Clients.Group(db.CupId.ToString()).SendAsync("ScoreChanged", Guid.Empty);
     }
 }

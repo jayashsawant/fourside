@@ -1,3 +1,5 @@
+import { Cups, Finance, Readiness } from './Operations'
+import { Publisher } from './Community'
 import { MatchDay } from './MatchDay'
 import { ScoreCounters } from './ScoreCounters'
 import { Standings } from './Standings'
@@ -42,8 +44,8 @@ function SettingsEditor() {
     const registrationOpen = data.has('registrationOpen')
     const image = data.get('image')
     const upload = image instanceof File && image.name !== ''
-    if (registrationOpen && !paymentUpiId) throw Error('Enter a UPI ID before opening registration.')
-    if (registrationOpen && !upload && !query.data?.paymentQrImageUrl)
+    if (!query.data?.demo && registrationOpen && !paymentUpiId) throw Error('Enter a UPI ID before opening registration.')
+    if (!query.data?.demo && registrationOpen && !upload && !query.data?.paymentQrImageUrl)
       throw Error('Choose a payment QR image before opening registration.')
     if (upload && (!image.size || image.size > 512000))
       throw Error('Choose a non-empty QR image up to 500 KB.')
@@ -84,7 +86,7 @@ function SettingsEditor() {
               })}
             </section>
             <section className="grid min-w-0 content-start gap-4">
-              <h2>Registration payment</h2>
+              {s.demo ? <p>Test mode · No payment details required.</p> : <><h2>Registration payment</h2>
               <Field optional name="paymentUpiId" label="UPI ID" defaultValue={s.paymentUpiId} />
               <Field
                 optional
@@ -109,6 +111,7 @@ function SettingsEditor() {
                   <Picture src={origin + s.paymentQrImageUrl + '?v=' + version} alt="Current QR code" />
                 </div>
               ) : <small>No QR saved yet. Choose an image to open registration.</small>}
+              </>}
               <label className="registration-switch">
                 <input type="checkbox" name="registrationOpen" defaultChecked={s.registrationOpen} />
                 Registration open
@@ -160,13 +163,16 @@ function ContentEditor() {
 }
 
 const groups = {
-  Management: ['Overview', 'Registrations', 'Players', 'Owners'],
+  Management: ['Overview', 'Tournaments', 'Finance', 'Community', 'Registrations', 'Players', 'Owners'],
   Competition: ['Auction', 'Squads', 'Match day', 'Fixtures', 'Playoffs', 'Scoring'],
   Administration: ['Score counters', 'Settings', 'Content', 'Activity'],
 } as const
 type Section = (typeof groups)[keyof typeof groups][number]
 
 const icons: Record<Section, string> = {
+  Tournaments: 'M4 5h16v14H4z M8 3v4 M16 3v4 M4 10h16',
+  Finance: 'M3 5h16v14H3z M19 10h-6v5h6 M7 9h2',
+  Community: 'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5',
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   Registrations: 'M8 5H5v16h14V5h-3 M8 3h8v4H8z M8 14l3 3 5-6',
   Players: 'M15 21v-2a6 6 0 0 0-12 0v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7 M17 14q4 1 4 7',
@@ -209,7 +215,10 @@ export function Admin() {
     window.scrollTo(0, 0)
   }
   const screens: Record<Section, React.ReactNode> = {
-    Overview: <Overview query={overview} select={select} />,
+    Overview: <><Readiness /><Overview query={overview} select={select} /></>,
+    Tournaments: <Cups />,
+    Finance: <Finance />,
+    Community: <Publisher />,
     Registrations: <Queue />,
     Players: <Directory key="players" player totals={overview.data?.players} />,
     Owners: <Directory key="owners" player={false} totals={overview.data?.owners} />,
@@ -299,8 +308,8 @@ function Seasons() {
       <h2>{current.name}</h2>
       {rows.filter(s=>!s.isActive).map(s=><button key={s.id} className="link block mb-2" onClick={()=>download(s.id)}>Download archive · {s.name}</button>)}
       {error && <p role="alert">{error}</p>}
-      <details key={current.id}><summary className="cursor-pointer font-bold">Start a new tournament</summary>
-        <Form className="mt-4" submit="Archive and start new tournament" action={async data=>{
+      <details key={current.id}><summary className="cursor-pointer font-bold">Start another season with the same registrations</summary>
+        <Form className="mt-4" submit="Archive and start new season" action={async data=>{
           await http.post('/api/admin/seasons',{current:current.id,...Object.fromEntries(data)})
           await cache.invalidateQueries()
         }}>

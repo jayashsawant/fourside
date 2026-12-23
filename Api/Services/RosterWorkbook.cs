@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using ClosedXML.Excel;
 
 namespace Api.Services;
@@ -29,8 +29,8 @@ public static class RosterWorkbook
             sheet.Cell(index, 1).Value = row.Name;
             sheet.Cell(index, 2).Value = row.Email;
             sheet.Cell(index, 3).Value = row.Phone;
-            sheet.Cell(index, 4).Value = row.Status.ToString();
-            sheet.Cell(index, 5).Value = row.Fee;
+            sheet.Cell(index, 4).Value = row.IsDemo ? $"{row.Status} (test)" : row.Status.ToString();
+            sheet.Cell(index, 5).Value = row.IsDemo ? 0 : row.Fee;
             sheet.Cell(index, 6).Value = row.Franchise;
             if (!players) continue;
             sheet.Cell(index, 7).Value = row.AuctionNumber;

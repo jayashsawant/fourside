@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using Api.Data;
 
 namespace Api;
@@ -11,7 +11,7 @@ public record AuctionRules(
     [Range(1, 100000000)] int BidIncrement);
 public record Member(Guid RegistrationId, Guid UserId, string Name, string Email, string Phone,
     RegistrationStatus Status, decimal Fee, int? AuctionNumber, string? Position, string? JerseySize,
-    Guid? FranchiseId, string? Franchise, bool HasImage);
+    Guid? FranchiseId, string? Franchise, bool HasImage, bool IsDemo);
 public record MemberPage(int Total, List<Member> Members);
 public record MemberEdit([Required, MaxLength(150)] string Name, [Required, Phone, MaxLength(30)] string Phone,
     [MaxLength(60)] string? Position, [MaxLength(20)] string? JerseySize);

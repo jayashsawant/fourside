@@ -38,6 +38,8 @@ public class SeasonService(AppDbContext db, FixtureService fixtures, SquadServic
         db.Tournaments.Add(next);
         settings.TournamentId = next.Id;
         settings.RegistrationOpen = false;
+        settings.AuctionAt = null;
+        settings.DelayWarning = null;
         // Preserve historical rows while isolating the new draw and auction.
         await db.Fixtures.ExecuteUpdateAsync(s => s.SetProperty(f => f.Archived, true));
         await db.Lots.ExecuteUpdateAsync(s => s.SetProperty(l => l.Archived, true));

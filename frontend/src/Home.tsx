@@ -124,7 +124,7 @@ export function Home() {
         <details>
           <summary>How does registration work?</summary>
           <p>
-            {localPreview
+            {(localPreview || settings.data?.demo)
               ? 'Use the sample transaction ID and a test screenshot. No payment is needed.'
               : 'Complete the form with your transaction ID and payment screenshot.'}
             {' '}Sign in to check your approval status.

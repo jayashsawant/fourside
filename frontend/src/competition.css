@@ -1,0 +1,29 @@
+.cup-strip {background:#122c24;color:#f9fff7}
+.cup-strip nav {display:flex;gap:1.3rem;align-items:center;min-height:46px;font-size:.9rem;font-weight:700;flex-wrap:wrap;padding-block:.4rem}
+.cup-strip a {color:inherit}
+.cup-strip a.active,.cup-strip a:hover {color:var(--lime)}
+.cup-strip select {width:auto;max-width:min(48vw,320px);margin:0 auto 0 0;background:#1c4237;color:white;border:1px solid #547466;padding:.3rem .6rem;min-height:32px;font-size:inherit}
+.cup-strip b {background:var(--lime);color:#13211c;border-radius:1rem;padding:1px 7px}
+.cup-line {display:flex!important;align-items:center;justify-content:space-between;gap:.7rem;padding:1rem 0;border-bottom:1px solid #81968d50;overflow-wrap:anywhere}
+.cup-line small,.cup-line b {flex:none}
+.cup-scroll {max-height:26rem;overflow:auto;padding-inline:.25rem}
+.cup-stats {display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));margin:1.1rem 0}
+.cup-stats div {border-left:3px solid #7ead53;padding:.65rem .85rem;background:#81af7d18;font-size:.88rem}
+.cup-stats b {display:block;font-size:1.35rem;margin-top:.25rem;overflow-wrap:anywhere}
+.cup-post {margin:1rem 0;overflow:hidden;border:1px solid #71978155;border-radius:14px}
+.cup-post figcaption {padding:1rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.cup-post img {width:100%;max-height:32rem;object-fit:contain;background:#11281e}
+.cup-sponsors {display:flex;gap:.85rem;flex-wrap:wrap;justify-content:center;margin-bottom:1.5rem}
+.cup-sponsors img {max-width:100%;height:clamp(70px,10vw,125px);object-fit:contain;border-radius:10px}
+.panel summary {cursor:pointer;font-weight:700}
+.panel input[type=color] {min-width:5rem;min-height:3rem;padding:4px}
+.tv-board {position:fixed;inset:0;z-index:1000;background:#0b1c16;color:white;overflow:auto;padding:3vw;display:flex;flex-direction:column;justify-content:safe center;gap:2rem}
+.tv-board .score-header {background:#10291f;color:white}
+.tv-board .score-line strong {font-size:clamp(4rem,12vw,14rem);color:var(--lime)}
+.tv-board .score-line h2 {font-size:clamp(1.6rem,4vw,5rem);overflow-wrap:anywhere}
+.tv-board .match-clock {font-size:clamp(2rem,5vw,6rem)}
+@media(max-width:680px){
+ .cup-strip nav {gap:.85rem;font-size:.82rem}
+ .cup-strip select {width:100%;max-width:100%}
+ .cup-line {flex-wrap:wrap}
+}

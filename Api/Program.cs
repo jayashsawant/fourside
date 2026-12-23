@@ -42,6 +42,8 @@ services.AddScoped<SiteService>();
 services.AddScoped<SeasonService>();
 services.AddScoped<MatchDayService>();
 services.AddScoped<ClubService>();
+services.AddScoped<OperationsService>();
+services.AddScoped<CommunityService>();
 services.AddScoped<StatisticsService>();
 services.AddScoped<DirectoryService>();
 services.AddScoped<SquadService>();
@@ -111,6 +113,9 @@ services.AddRateLimiter(o =>
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         var path = context.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
+        if (HttpMethods.IsPut(context.Request.Method) && path?.StartsWith("/api/fans/choice/") == true)
+            return RateLimitPartition.GetFixedWindowLimiter($"poll:{context.Connection.RemoteIpAddress}",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) });
         if (!HttpMethods.IsPost(context.Request.Method) ||
             path is not ("/api/auth/forgot" or "/api/auth/reset" or "/api/auth/login" or "/api/auth/register-player" or "/api/auth/register-owner"))
             return RateLimitPartition.GetNoLimiter("other");
@@ -157,6 +162,30 @@ app.Use(async (context, next) =>
 });
 app.UseExceptionHandler();
 app.UseSerilogRequestLogging();
+// Keep the root URL on its original data. Tournament links select an independent
+// scope for this request only. Identity and refresh cookies remain site-wide.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/cup", out var path))
+    {
+        var parts = path.Value!.Split('/', 3);
+        if (parts.Length < 2 || !Guid.TryParseExact(parts[1], "D", out var id) || id == Guid.Empty)
+        {
+            context.Response.StatusCode = 404;
+            return;
+        }
+        if (parts.Length == 3 && (parts[2].StartsWith("api/", StringComparison.OrdinalIgnoreCase) ||
+            parts[2].StartsWith("live-auction", StringComparison.OrdinalIgnoreCase) ||
+            parts[2].StartsWith("live-scores", StringComparison.OrdinalIgnoreCase)))
+        {
+            var db = context.RequestServices.GetRequiredService<AppDbContext>();
+            db.CupId = id;
+            context.Items["cup"] = id;
+            context.Request.Path = "/" + parts[2];
+        }
+    }
+    await next();
+});
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -168,6 +197,19 @@ if (serveSite) app.UseStaticFiles();
 app.UseRouting();
 app.UseCors();
 app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        var db = context.RequestServices.GetRequiredService<AppDbContext>();
+        if (db.CupId != Guid.Empty && !await db.Settings.AnyAsync())
+        {
+            context.Response.StatusCode = 404;
+            return;
+        }
+    }
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

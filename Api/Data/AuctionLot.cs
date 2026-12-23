@@ -1,9 +1,10 @@
-﻿namespace Api.Data;
+namespace Api.Data;
 
 public enum LotState { Open, Paused, Sold, Unsold, Reversed }
 
-public class AuctionLot
+public class AuctionLot : ICupRow
 {
+    public Guid CupId { get; set; }
     public bool Archived { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid PlayerId { get; set; }
