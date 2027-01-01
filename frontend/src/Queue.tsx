@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { cache, http, message, money, useData, type Row, type Details } from './api'
+import { DeleteRejected } from './Privacy'
 import { Load, Picture } from './ui'
 
 const path = '/api/admin/registrations'
@@ -52,7 +53,7 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
                 {row.type} · {row.status}
               </strong>
               <p>
-                {row.email}
+                {row.email} · {row.emailConfirmed ? "Verified" : "Unverified"}
                 <br />
                 {profile.phone}
               </p>
@@ -127,7 +128,8 @@ function Review({ id, back }: { id: string; back: (notice?: string) => void }) {
             </section>
             <section className="panel">
               <h2>{row.isDemo?'Sample image':'Payment proof'}</h2>
-              <ProtectedImage alt="Payment screenshot" url={screenshotUrl} />
+              {row.hasProof ? <ProtectedImage alt="Payment screenshot" url={screenshotUrl} /> : <p>Screenshot removed.</p>}
+              {row.status === 'Rejected' && <DeleteRejected id={id} back={back}/>}
             </section>
           </div>
         )}

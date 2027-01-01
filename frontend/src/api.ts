@@ -41,6 +41,8 @@ export interface Row {
   status: Status
   transactionId: string
   isDemo: boolean
+  emailConfirmed: boolean
+  hasProof: boolean
   amountDeclared: number
   submittedAt: string
   rejectionReason?: string
@@ -61,7 +63,8 @@ export const server = (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? w
 export const origin = server + cupPath
 export const localPreview = import.meta.env.VITE_TEST_MODE === 'true' && origin === 'http://localhost:5097'
 export const http = axios.create({ baseURL: origin, timeout: 20000, allowAbsoluteUrls: false })
-export const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+export const cache = new QueryClient({ defaultOptions: { queries: { retry: (count, error) => count < 2 && axios.isAxiosError(error) &&
+  (!error.response || [502,503,504].includes(error.response.status)) } } })
 
 // Only the auth endpoints need cookies. Keep access tokens out of browser storage.
 const auth = axios.create({ baseURL: server + '/api/auth', timeout: 15000, withCredentials: true })
@@ -109,7 +112,15 @@ function update(next: SessionState, data?: Access) {
 function exclusive<T>(work: () => Promise<T>): Promise<T> {
   return navigator.locks ? navigator.locks.request('fourside.auth', work) : work()
 }
-const renew = () => auth.post<Access>('refresh', null, { headers: { 'X-Fourside-Refresh': '1' } })
+async function renew() {
+  const headers = { 'X-Fourside-Refresh': '1', 'X-Refresh-Attempt': crypto.randomUUID() }
+  const request = () => auth.post<Access>('refresh', null, { headers })
+  try { return await request() }
+  catch (error) {
+    if (!axios.isAxiosError(error) || error.response || !navigator.onLine) throw error
+    return request()
+  }
+}
 
 export function restoreSession() {
   if (refreshing) return refreshing

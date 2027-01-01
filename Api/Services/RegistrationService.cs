@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
 
-public class RegistrationService(AppDbContext db, StandingsCache cache)
+public class RegistrationService(AppDbContext db, StandingsCache cache, AccountSafety safety, RecoveryQueue queue)
 {
     // Project only the queue fields so the list never loads payment images.
     private IQueryable<ReviewDto> Queue(Guid? id = null, RegistrationStatus? status = null, RegistrationType? type = null) =>
@@ -13,7 +13,7 @@ public class RegistrationService(AppDbContext db, StandingsCache cache)
             && (!type.HasValue || r.Type == type)
         orderby r.SubmittedAt descending
         select new ReviewDto(r.Id, r.UserId, u.Email!, r.Type, r.Status, r.TransactionId,
-            r.AmountDeclared, r.SubmittedAt, r.ReviewedAt, r.ReviewedByUserId, r.RejectionReason, r.IsDemo);
+            r.AmountDeclared, r.SubmittedAt, r.ReviewedAt, r.ReviewedByUserId, r.RejectionReason, r.IsDemo, u.EmailConfirmed, r.ScreenshotContentType != "");
 
     public Task<List<ReviewDto>> List(RegistrationStatus? status, RegistrationType? type) =>
         Queue(status: status, type: type).ToListAsync();
@@ -34,7 +34,7 @@ public class RegistrationService(AppDbContext db, StandingsCache cache)
     }
 
     public async Task<ImageData> Screenshot(Guid id) =>
-        await db.Registrations.Where(r => r.Id == id)
+        await db.Registrations.Where(r => r.Id == id && r.ScreenshotContentType != "")
             .Select(r => new ImageData(r.ScreenshotBytes, r.ScreenshotContentType)).SingleOrDefaultAsync()
             ?? throw Missing();
 
@@ -42,7 +42,13 @@ public class RegistrationService(AppDbContext db, StandingsCache cache)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Settings.ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAt, DateTime.UtcNow));
-        var row = await db.Registrations.FindAsync(id) ?? throw Missing();
+        var row = await db.Registrations.AsNoTracking().Where(r => r.Id == id)
+            .Select(r => new Registration { Id = r.Id, UserId = r.UserId, CupId = r.CupId, Type = r.Type, Status = r.Status, IsDemo = r.IsDemo })
+            .SingleOrDefaultAsync() ?? throw Missing();
+        db.Attach(row);
+        var user = await db.Users.Where(u => u.Id == row.UserId).Select(u => new { u.Email, u.EmailConfirmed }).SingleAsync();
+        if (reason == null && !row.IsDemo && safety.Verify && !user.EmailConfirmed)
+            throw new RequestError("Email verification pending. Ask the participant to use Verify email on the login page.",409);
         if (row.Status != RegistrationStatus.Pending)
             throw new RequestError("Registration already reviewed.", 409);
 
@@ -62,6 +68,8 @@ public class RegistrationService(AppDbContext db, StandingsCache cache)
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         if (row.Type == RegistrationType.Owner) cache.Invalidate();
+        if (safety.Notices && !row.IsDemo && user.EmailConfirmed && user.Email != null)
+            queue.Notify(user.Email, "Fourside registration update", $"Your registration was {row.Status.ToString().ToLowerInvariant()}. Sign in for details.");
         return new(row.Id, row.Status);
     }
 

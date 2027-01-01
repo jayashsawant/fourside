@@ -35,6 +35,9 @@ namespace Api.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("text");
 
+                    b.Property<Guid>("CounterCupId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -105,6 +108,9 @@ namespace Api.Migrations
 
                     b.Property<Guid>("AuctionLotId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("FranchiseId")
                         .HasColumnType("uuid");
@@ -184,6 +190,9 @@ namespace Api.Migrations
 
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CupId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -312,6 +321,8 @@ namespace Api.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SeasonId", "PlayerId");
 
                     b.HasIndex("SeasonId", "UserId")
                         .IsUnique();

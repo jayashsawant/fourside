@@ -27,5 +27,7 @@ public class AuctionBid
     public Guid FranchiseId { get; set; }
     public Franchise Franchise { get; set; } = null!;
     public DateTime At { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? Ceiling { get; set; }
     public int Amount { get; set; }
 }

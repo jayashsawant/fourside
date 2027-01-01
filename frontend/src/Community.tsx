@@ -81,6 +81,7 @@ export function Publisher(){
 }
 
 function Voting(){
+  const verifiedOnly=useData<{verifiedOnly:boolean}>('/api/public/vote-policy').data?.verifiedOnly
   const session=useSession()
   const active=session==='active'
   const endpoint=active?'/api/me/vote':'/api/fans/choice'
@@ -99,14 +100,14 @@ function Voting(){
   }
   return <section className="panel">
     <h2>Fans’ favourite</h2>
-    <p>{active?'One vote per approved account.':'One vote per browser using a 30-day cookie.'} Change your pick anytime. This poll has no effect on official awards.</p>
+    <p>{verifiedOnly?'Sign in with a verified, approved account to vote.':active?'One vote per approved account.':'One vote per browser using a 30-day cookie.'} Change your pick anytime. This poll has no effect on official awards.</p>
     {mine.isError && <button className="link" onClick={()=>mine.refetch()}>Retry loading your vote</button>}
     {error && <p role="alert">{error}</p>}
     <Load query={poll}>{rows=><div className="cup-scroll">
       {!rows.length && <p>Voting opens when players join squads.</p>}
       {rows.map(p=><div className="cup-line" key={p.id}>
         <div><strong>#{p.auctionNumber} · {p.fullName}</strong><p>{p.team} · {p.votes} votes</p></div>
-        {mine.isSuccess && <button className="btn" aria-pressed={mine.data?.player===p.id} disabled={busy||mine.data?.player===p.id} onClick={()=>vote(p.id)}>
+        {(!verifiedOnly || active) && mine.isSuccess && <button className="btn" aria-pressed={mine.data?.player===p.id} disabled={busy||mine.data?.player===p.id} onClick={()=>vote(p.id)}>
           {mine.data?.player===p.id?'Your vote':'Vote'}</button>}
       </div>)}
     </div>}</Load>

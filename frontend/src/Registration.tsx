@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { cache, type Me, localPreview, http, login, money, origin, settingsPath, useData, useSession, type Settings } from './api'
 import { Field, Form, Load, Picture, Screen, Tabs } from './ui'
@@ -16,6 +16,11 @@ export function SignIn() {
         {session === 'expired' && <p role="alert">Session expired. Please log in again.</p>}
         <Field name="email" type="email" label="Email" autoComplete="email" />
         <Field name="password" type="password" label="Password" autoComplete="current-password" />
+        {query.has('twoStep') && <p role="status">Two-step sign-in is enabled. Log in with your password and code.</p>}
+        <details open={query.has('twoStep')}><summary>Admin two-step sign-in</summary>
+          <Field name="code" label="Authenticator or recovery code" optional maxLength={16} autoComplete="one-time-code" />
+        </details>
+        <Link className="link" to="/verify">Verify email or resend link</Link>
         <Link className="link" to="/recover">Forgot password?</Link>
         <small>Log out ends this browser session. Use Manage devices to sign out elsewhere.</small>
       </Form>
@@ -26,7 +31,47 @@ export function SignIn() {
   )
 }
 
+export function Verify() {
+  const [params] = useState(() => new URLSearchParams(location.hash.slice(1)))
+  const token = params.get('token')
+  const [done,setDone] = useState(false)
+  return <Screen kicker="Account" title="Verify email">
+    {done ? <p role="status">{token ? 'Email verified.' : 'If eligible, check your inbox for a new link.'}</p> :
+      <Form className="panel max-w-lg" submit={token ? 'Confirm email' : 'Send verification link'} action={async data => {
+        await http.post('/api/auth/' + (token ? 'verify' : 'resend'), token ? {id:params.get('id'),token} : Object.fromEntries(data))
+        setDone(true)
+        history.replaceState(null,'',location.pathname)
+      }}>{token ? <p>Confirm this email for your Fourside account.</p> : <Field name="email" type="email" label="Email"/>}</Form>}
+    <Link className="link" to="/login">Log in</Link>
+  </Screen>
+}
+
+type Widget = { render(node:HTMLElement,options:object):string;remove(id:string):void }
+function Challenge({siteKey}:{siteKey:string}) {
+  const node = useRef<HTMLDivElement>(null)
+  const [failed,fail] = useState(false)
+  useEffect(() => {
+    const browser = window as Window & {turnstile?:Widget}
+    let id:string | undefined
+    const render = () => {
+      if (node.current) id = browser.turnstile?.render(node.current,{sitekey:siteKey,action:'register','response-field-name':'challenge'})
+    }
+    const script = document.createElement('script')
+    if (browser.turnstile) render()
+    else {
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+      script.onload = render
+      script.onerror = () => fail(true)
+      document.head.append(script)
+    }
+    return () => { if (id) browser.turnstile?.remove(id); script.remove() }
+  },[siteKey])
+  return <><div ref={node}/>{failed && <p role="alert">Registration check could not load. Reconnect and reload.</p>}</>
+}
+
 export function Register() {
+  const check = useData<{siteKey?:string;verify:boolean}>('/api/public/registration-check')
+  const [attempt,reset] = useState(0)
   const [testId] = useState(() => 'TEST-' + Math.random().toString(36).slice(2).toUpperCase())
   const settings = useData<Settings>(settingsPath)
   const testing = localPreview || settings.data?.demo
@@ -56,7 +101,8 @@ export function Register() {
     })
     if (compressed.size > 512000) throw Error('Choose a smaller screenshot. The upload limit is 500 KB.')
     data.set('screenshot', compressed, 'payment.jpg')
-    await http.post('/api/auth/register-' + role.toLowerCase(), data)
+    try { await http.post('/api/auth/register-' + role.toLowerCase(), data) }
+    catch (e) { reset(n => n + 1); throw e }
     if (member) await cache.invalidateQueries({queryKey:['/api/me']})
     navigate(member ? '/dashboard' : '/login?registered', { replace: true })
   }
@@ -94,7 +140,7 @@ export function Register() {
                   {testing ? (
                     <p>
                       No payment needed. Use the generated transaction ID and upload any sample image.{' '}
-                      <a className="link" href="/volley.png" download="sample.png">
+                      <a className="link" href="/pitch-1080.webp" download="sample.webp">
                         Download sample image
                       </a>
                     </p>
@@ -155,6 +201,8 @@ export function Register() {
                   accept="image/jpeg,image/png,image/webp"
                 />
                 <small>JPEG, PNG or WebP. Your image will be compressed before upload.</small>
+                {check.data?.verify && !testing && <small>Verify your email after registering so the organiser can approve you.</small>}
+                {check.data?.siteKey && <Challenge key={attempt} siteKey={check.data.siteKey}/>}
               </Form>
             ) : (
               <div className="panel">

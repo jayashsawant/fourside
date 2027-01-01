@@ -20,7 +20,7 @@ public class AuctionController(AuctionService auction) : ControllerBase
     public async Task<IActionResult> Photo(Guid id)
     {
         var photo = await auction.Photo(id);
-        return File(photo.Bytes, photo.ContentType);
+        return this.Revalidate(photo);
     }
 
     [Authorize(Roles = Roles.Admin), HttpGet("players")]
@@ -31,7 +31,7 @@ public class AuctionController(AuctionService auction) : ControllerBase
 
     [Authorize(Roles = Roles.Admin), HttpPost("{operation}")]
     public Task Control(string operation, LotCommand request) =>
-        operation is "pause" or "resume" or "close" ? auction.Change(operation, request)
+        operation is "pause" or "resume" or "close" or "undo" ? auction.Change(operation, request)
             : throw new RequestError("Unknown auction action.");
 
     [Authorize(Roles = Roles.Owner), HttpGet("team")]

@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
@@ -38,8 +38,11 @@ public class SquadService(AppDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync();
         // Share the assignment lock so a player cannot move while we validate the lineup.
         await db.Settings.ExecuteUpdateAsync(set => set.SetProperty(s => s.UpdatedAt, DateTime.UtcNow));
-        var team = await db.Franchises.SingleOrDefaultAsync(f => f.Id == teamId)
-            ?? throw new RequestError("Franchise not found.", 404);
+        var team = await db.Franchises.AsNoTracking().Where(f => f.Id == teamId)
+            .Select(f => new Franchise { Id = f.Id, CupId = f.CupId, OwnerUserId = f.OwnerUserId, LineupVersion = f.LineupVersion,
+                OwnerIsStarter = f.OwnerIsStarter, OwnerIsCaptain = f.OwnerIsCaptain })
+            .SingleOrDefaultAsync() ?? throw new RequestError("Franchise not found.", 404);
+        db.Attach(team);
         if (ownerId.HasValue)
         {
             if (team.OwnerUserId != ownerId) throw new RequestError("This is not your franchise.", 403);
@@ -49,7 +52,10 @@ public class SquadService(AppDbContext db)
             throw new RequestError("The lineup changed. Reload it before saving.", 409);
 
         var limit = await db.Settings.Select(s => s.PlayingTeamSize).SingleAsync();
-        var players = await db.Players.Where(p => p.FranchiseId == teamId).ToListAsync();
+        var players = await db.Players.AsNoTracking().Where(p => p.FranchiseId == teamId)
+            .Select(p => new PlayerProfile { Id = p.Id, CupId = p.CupId, UserId = p.UserId, FranchiseId = p.FranchiseId,
+                IsStarter = p.IsStarter, IsCaptain = p.IsCaptain }).ToListAsync();
+        db.AttachRange(players);
         var starters = edit.Starters.ToHashSet();
         if (starters.Count > limit) throw new RequestError($"Select up to {limit} starters.");
         if (starters.Count != edit.Starters.Count ||

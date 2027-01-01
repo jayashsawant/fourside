@@ -4,9 +4,9 @@ import { origin, useData } from './api'
 import { Load, Screen } from './ui'
 import { Share } from './Sharing'
 
-type Player = {id:string;name:string;position:string;number:number;price:number|null;photo:boolean}
+type Player = {id:string;name:string;position:string;number:number;price:number|null;photo:boolean;updatedAt:string}
 import { Shirt, type Colours } from './Kit'
-type Club = Colours & {id:string;name:string;owner:string;logo:boolean;players:Player[]}
+type Club = Colours & {id:string;name:string;owner:string;logo:boolean;updatedAt:string;players:Player[]}
 type Stats = {id:string;goals:number;assists:number;awards:number;appearances:number;yellow:number;red:number;cleanSheets:number;goalsConceded:number;goalkeeperMatches:number}
 
 export function Clubs(){
@@ -15,8 +15,8 @@ export function Clubs(){
   const query=useData<Club[]>('/api/public/clubs',30000)
   const stats=useData<Stats[]>('/api/public/statistics',30000)
   const id=params.get('team')
-  function photo(key:string,name:string,show:boolean){
-    return show ? <img loading="lazy" className="rounded-xl size-14 object-cover" alt={name} src={origin+'/api/public/clubs/'+key+'/image'}/>
+  function photo(key:string,name:string,show:boolean,version:string){
+    return show ? <img loading="lazy" className="rounded-xl size-14 object-cover" alt={name} src={origin+'/api/public/clubs/'+key+'/image?v='+encodeURIComponent(version)}/>
       : <span className="team-mark">{name.trim().slice(0,2).toUpperCase()}</span>
   }
   return <Screen kicker="Tournament" title="Teams & players">
@@ -33,7 +33,7 @@ export function Clubs(){
         <div className={selected?'':'split'}>
           {visible.map(c=><section key={c.id} className="panel">
             <div className="flex flex-wrap gap-4 items-center">
-              <Shirt kit={c}/>{photo(c.id,c.name,c.logo)}
+              <Shirt kit={c}/>{photo(c.id,c.name,c.logo,c.updatedAt)}
               <div><h2 className="mb-1">{c.name}</h2><p>{c.owner} · Playing owner</p></div>
             </div>
             {selected ? <>
@@ -44,7 +44,7 @@ export function Clubs(){
                 const row=stats.data?.find(s=>s.id===p.id)
                 return <article key={p.id} className="profile-card">
                   <div className="flex items-center gap-4">
-                    {photo(p.id,p.name,p.photo)}
+                    {photo(p.id,p.name,p.photo,p.updatedAt)}
                     <div><strong>#{p.number} · {p.name}</strong><div>{p.position}</div></div>
                   </div>
                   <small>{p.price ? p.price.toLocaleString('en-IN')+' points' : 'Squad selection'}</small>

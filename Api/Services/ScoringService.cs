@@ -35,8 +35,11 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
 
     public async Task<Scoreboard> Read(Guid id)
     {
-        var match = await db.Fixtures.AsNoTracking().Include(f => f.Home).Include(f => f.Away)
-            .Include(f => f.Events).SingleOrDefaultAsync(f => f.Id == id) ?? throw Missing();
+        var data = await db.Fixtures.AsNoTracking().Where(f => f.Id == id)
+            .Select(f => new { Match = f, Home = f.Home.Name, Away = f.Away.Name, Events = f.Events.ToList() })
+            .SingleOrDefaultAsync() ?? throw Missing();
+        var match = data.Match;
+        match.Events = data.Events;
         var exclusions = CardRules.Exclusions(match.Events);
         // Older fixtures may have an award recorded before red cards affected eligibility.
         var awardId = match.Events.Any(e => e.PlayerId == match.AwardId && exclusions.ContainsKey(e.Id))
@@ -49,7 +52,7 @@ public class ScoringService(AppDbContext db, IHubContext<ScoreHub> hub, TimeProv
         int Goals(Guid team) => match.WalkoverWinner == team ? 3 : events.Count(e => e.Action == MatchAction.Goal && !e.Voided && e.TeamId == team);
         var status = match.Completed ? "Finished" : match.StartedAt == null ? "Scheduled" :
             match.RunningSince == null ? "Paused" : "Live";
-        return new(id, match.Version, new(match.HomeId, match.Home.Name), new(match.AwayId, match.Away.Name),
+        return new(id, match.Version, new(match.HomeId, data.Home), new(match.AwayId, data.Away),
             match.Venue, DateTime.SpecifyKind(match.Kickoff, DateTimeKind.Utc),
             (int)(match.EndsAt - match.Kickoff).TotalMinutes, status, Elapsed(match, clock.GetUtcNow().UtcDateTime),
             Goals(match.HomeId), Goals(match.AwayId), events, match.Stage, match.Round,

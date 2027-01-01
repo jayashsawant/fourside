@@ -1,3 +1,4 @@
+import { ProofRetention } from './Privacy'
 import { Cups, Finance, Readiness } from './Operations'
 import { Publisher } from './Community'
 import { MatchDay } from './MatchDay'
@@ -234,7 +235,7 @@ export function Admin() {
         <Auction />
       </>
     ),
-    Settings: <><SettingsEditor /><Seasons /></>,
+    Settings: <><SettingsEditor /><Seasons /><ProofRetention /></>,
     Content: <ContentEditor />,
     Activity: <Activity />,
   }

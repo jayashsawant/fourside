@@ -7,12 +7,14 @@ namespace Api.Data;
 
 public class AppUser : IdentityUser<Guid>
 {
+    public Guid CounterCupId { get; set; }
     // Rotated when a scoring account is reset or disabled, invalidating older sessions.
     public Guid? ScoringSession { get; set; }
 }
 
 public class AuditEntry
 {
+    public Guid CupId { get; set; }
     public long Id { get; set; }
     public Guid Actor { get; set; }
     public string Action { get; set; } = "";
@@ -51,7 +53,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAc
             && ctx.Items["audit"] == null && Guid.TryParse(ctx.User.FindFirst("sub")?.Value, out var actor))
         {
             ctx.Items["audit"] = true;
-            Audit.Add(new AuditEntry { Actor = actor, At = DateTime.UtcNow,
+            Audit.Add(new AuditEntry { CupId = CupId, Actor = actor, At = DateTime.UtcNow,
                 Action = ctx.Request.Method + " " + ctx.Request.Path });
         }
         return base.SaveChangesAsync(cancellationToken);
@@ -109,6 +111,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAc
         builder.Entity<InboxRead>().HasQueryFilter(x => x.CupId == CupId);
         builder.Entity<LedgerLine>().HasIndex(x => new { x.CupId, x.RequestId }).IsUnique();
         builder.Entity<Bulletin>().HasIndex(x => new { x.CupId, x.SeasonId, x.Created });
+        builder.Entity<FanVote>().HasIndex(x => new { x.SeasonId, x.PlayerId });
         builder.Entity<FanVote>().HasIndex(x => new { x.SeasonId, x.UserId }).IsUnique();
         builder.Entity<InboxRead>().HasIndex(x => new { x.CupId, x.UserId }).IsUnique();
         builder.Entity<Tournament>().HasIndex(x => x.CupId);

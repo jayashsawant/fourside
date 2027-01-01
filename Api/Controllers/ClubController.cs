@@ -8,13 +8,13 @@ namespace Api.Controllers;
 public class ClubController(ClubService service) : ControllerBase
 {
     [HttpGet("/api/public/clubs")]
-    public Task<object> Clubs() => service.Clubs();
+    public Task<object> Clubs([FromServices] PublicViews views, [FromServices] Api.Data.AppDbContext db) => views.Get(db.CupId,"clubs",service.Clubs);
 
     [HttpGet("/api/public/clubs/{id:guid}/image")]
     public async Task<IActionResult> Image(Guid id)
     {
         var image = await service.Image(id);
-        return File(image.Bytes,image.ContentType);
+        return this.Revalidate(image);
     }
 
     [Authorize(Roles = "Owner,Player"), HttpGet("/api/me/visibility")]

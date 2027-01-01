@@ -13,13 +13,14 @@ public record IssuedSession(TokenResponse Access, string RefreshToken, DateTime 
 public record DeviceInfo(Guid SessionId, string Device, DateTime? LastActiveAt, DateTime SignedInAt, bool Current);
 
 public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfiguration config,
-    AccountLimits limits, TimeProvider clock)
+    AccountLimits limits, TimeProvider clock, AccountSafety safety, UploadChallenge challenge)
 {
     private const int SessionDays = 7;
 
     public async Task<RegistrationReceipt> Register(RegistrationForm form, RegistrationType type, Guid? signedIn = null)
     {
         limits.Check("registration", form.Email);
+        await challenge.Check(form.Challenge);
         if (type == RegistrationType.Player && string.IsNullOrWhiteSpace(form.Position))
             throw new RequestError("Position is required for players.");
 
@@ -28,16 +29,24 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         if (!settings.RegistrationOpen) throw new RequestError("Registration is closed.", 409);
         var email = form.Email.Trim();
         var transactionId = form.TransactionId.Trim().ToUpperInvariant();
+        if (form.Join && signedIn == null) throw new RequestError("Sign in before joining.",401);
         var existing = await users.FindByEmailAsync(email);
         if (!form.Join && string.IsNullOrWhiteSpace(form.Password)) throw new RequestError("Password is required.");
         if (existing != null && (!form.Join || existing.Id != signedIn || !await users.IsInRoleAsync(existing, type.ToString())
             || await db.Registrations.AnyAsync(r => r.UserId == existing.Id)))
-            throw new RequestError("Email already registered. Sign in to enter another tournament with the same role.", 409);
+        {
+            if (!form.Join) _ = users.PasswordHasher.HashPassword(new AppUser(),form.Password!);
+            throw new RequestError("Unable to register these details. If you already have an account, sign in to join.", 409);
+        }
         if (form.Join && existing == null)
             throw new RequestError("Use the email of your signed-in account.", 409);
         if (await db.Registrations.AnyAsync(r => r.TransactionId == transactionId))
             throw new RequestError("Transaction ID already used.", 409);
 
+        // A per-tournament ceiling prevents unlimited pending upload storage even across IPs.
+        var pendingLimit = Math.Clamp(config.GetValue("Limits:PendingRegistrations",500),1,5000);
+        if (await db.Registrations.CountAsync(r=>r.Status==RegistrationStatus.Pending) >= pendingLimit)
+            throw new RequestError("The registration queue is full. Please contact the organiser.",409);
         var image = await Images.Read(form.Screenshot);
         // Identity saves immediately. Include those writes in the same transaction as payment proof.
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -72,6 +81,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         db.Registrations.Add(registration);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        if (safety.Verify && !settings.Demo) await safety.Invite(user);
         return new(registration.Id, registration.Status);
     }
 
@@ -157,8 +167,8 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
     {
         limits.Check("login", request.Email);
         var user = await users.FindByEmailAsync(request.Email.Trim());
-        if (user == null || !await users.CheckPasswordAsync(user, request.Password))
-            throw new RequestError("Invalid email or password.", 401);
+        await safety.Validate(user, request);
+        if (user == null) throw new RequestError("Invalid email or password.",401);
 
         var role = (await users.GetRolesAsync(user)).Single();
         var now = clock.GetUtcNow().UtcDateTime;
@@ -173,7 +183,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         return await Issue(user, role, Guid.NewGuid(), now.AddDays(SessionDays), DeviceName(agent));
     }
 
-    public async Task<IssuedSession?> Refresh(string? secret, string agent)
+    public async Task<IssuedSession?> Refresh(string? secret, string agent, Guid retryId = default)
     {
         if (secret?.Length != 64) return null;
         var key = Version(secret);
@@ -187,8 +197,15 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         var consumed = await db.RefreshGrants.Where(g => g.Id == key && !g.Consumed)
             .ExecuteUpdateAsync(s => s.SetProperty(g => g.Consumed, true));
         var user = await users.FindByIdAsync(grant.UserId.ToString());
-        if (consumed != 1 || user?.SecurityStamp == null || Version(user.SecurityStamp) != grant.StampVersion ||
-            user.ScoringSession != grant.ScoringSession || !await users.IsInRoleAsync(user, grant.Role))
+        var valid = user?.SecurityStamp != null && Version(user.SecurityStamp) == grant.StampVersion &&
+            user.ScoringSession == grant.ScoringSession && await users.IsInRoleAsync(user, grant.Role);
+        if (valid && consumed == 0 && safety.Retry(key, retryId) is { } prior)
+        {
+            var successor = Version(prior.RefreshToken);
+            if (await db.RefreshGrants.AnyAsync(g => g.Id == successor && !g.Consumed && g.SessionId == grant.SessionId && g.ExpiresAt > now))
+                return prior;
+        }
+        if (consumed != 1 || !valid || user == null)
         {
             await db.RefreshGrants.Where(g => g.UserId == grant.UserId && g.SessionId == grant.SessionId).ExecuteDeleteAsync();
             await tx.CommitAsync();
@@ -196,6 +213,7 @@ public class AccountService(AppDbContext db, UserManager<AppUser> users, IConfig
         }
         var next = await Issue(user, grant.Role, grant.SessionId, grant.ExpiresAt, grant.Device ?? DeviceName(agent));
         await tx.CommitAsync();
+        safety.Remember(key, retryId, next);
         return next;
     }
 

@@ -1,0 +1,15 @@
+name: Check tournament availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+permissions: {}
+jobs:
+  check:
+    if: vars.MONITOR_TOURNAMENT == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify site and database
+        run: curl --fail --silent --show-error --retry 1 --max-time 70 https://fourside-zegc.onrender.com/healthz | jq -e '.status == "ok"'
+        shell: bash

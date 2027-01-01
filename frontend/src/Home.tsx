@@ -1,6 +1,6 @@
 import { Countdown } from './Sharing'
 import type { Schedule } from './Fixtures'
-﻿import { Link } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { localPreview, pages, settingsPath, useData, useSession, type Page, type Settings } from './api'
 import { Load, Screen } from './ui'
 

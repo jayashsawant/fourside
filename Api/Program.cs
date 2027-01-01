@@ -18,6 +18,8 @@ var services = builder.Services;
 builder.Host.UseSerilog((_, log) => log.MinimumLevel.Override("Microsoft",
     Serilog.Events.LogEventLevel.Warning).WriteTo.Console());
 
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
+services.AddMemoryCache();
 services.AddControllers(o => o.Filters.Add<RequestErrorFilter>())
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 services.AddHttpContextAccessor();
@@ -36,6 +38,9 @@ if (builder.Environment.IsProduction())
 }
 services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromMinutes(30));
 services.AddScoped<AccountService>();
+services.AddScoped<AccountSafety>();
+services.AddScoped<UploadChallenge>();
+services.AddSingleton<PublicViews>();
 services.AddSingleton<AccountLimits>();
 services.AddScoped<RegistrationService>();
 services.AddScoped<SiteService>();
@@ -53,7 +58,11 @@ services.AddScoped<StandingsService>();
 services.AddSingleton(TimeProvider.System);
 services.AddScoped<ScoringService>();
 services.AddScoped<ScoreCounterService>();
-services.AddSignalR();
+services.AddSignalR().AddJsonProtocol(o =>
+    o.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+services.AddSingleton<AuctionBroadcast>();
+if (!builder.Environment.IsEnvironment("Testing"))
+    services.AddHostedService(sp => sp.GetRequiredService<AuctionBroadcast>());
 services.AddScoped<AuctionService>();
 services.AddSingleton<AuctionClock>();
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -117,13 +126,13 @@ services.AddRateLimiter(o =>
             return RateLimitPartition.GetFixedWindowLimiter($"poll:{context.Connection.RemoteIpAddress}",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) });
         if (!HttpMethods.IsPost(context.Request.Method) ||
-            path is not ("/api/auth/forgot" or "/api/auth/reset" or "/api/auth/login" or "/api/auth/register-player" or "/api/auth/register-owner"))
+            path is not ("/api/auth/resend" or "/api/auth/verify" or "/api/auth/forgot" or "/api/auth/reset" or "/api/auth/login" or "/api/auth/register-player" or "/api/auth/register-owner"))
             return RateLimitPartition.GetNoLimiter("other");
 
         var bucket = path switch
         {
             "/api/auth/login" => "login",
-            "/api/auth/forgot" or "/api/auth/reset" => "recovery",
+            "/api/auth/resend" or "/api/auth/verify" or "/api/auth/forgot" or "/api/auth/reset" => "recovery",
             _ => "registration"
         };
         var cap = bucket == "login" ? config.GetValue("Limits:LoginsPerMinute", 60)
@@ -146,6 +155,12 @@ services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
+if (args is ["--clean-images", var cup, "preview" or "apply"])
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await LegacyImages.Run(scope.ServiceProvider.GetRequiredService<AppDbContext>(), Guid.Parse(cup), args[2] == "apply");
+    return;
+}
 if (args is ["--rotate-admin"])
 {
     await using var scope = app.Services.CreateAsyncScope();
@@ -153,8 +168,22 @@ if (args is ["--rotate-admin"])
     Console.WriteLine("Admin password verified.");
     return;
 }
+var trusted = config.GetSection("Proxy:TrustedNetworks").Get<string[]>() ?? [];
+if (trusted.Length > 0)
+{
+    var forwarding = new ForwardedHeadersOptions {
+        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor,
+        ForwardLimit = Math.Clamp(config.GetValue("Proxy:Hops", 1), 1, 3)
+    };
+    foreach (var network in trusted) forwarding.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    app.UseForwardedHeaders(forwarding);
+}
 app.Use(async (context, next) =>
 {
+    if (app.Environment.IsProduction())
+        context.Response.Headers.StrictTransportSecurity = "max-age=31536000";
+    context.Response.Headers["Content-Security-Policy-Report-Only"] =
+        "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' blob: data:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:";
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers["X-Frame-Options"] = "DENY";
@@ -193,7 +222,10 @@ if (app.Environment.IsDevelopment())
 }
 // A combined production build serves the Vite output from this origin.
 var serveSite = File.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html"));
-if (serveSite) app.UseStaticFiles();
+if (serveSite) app.UseStaticFiles(new StaticFileOptions {
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl =
+        ctx.Context.Request.Path.StartsWithSegments("/assets") ? "public,max-age=31536000,immutable" : "no-cache"
+});
 app.UseRouting();
 app.UseCors();
 app.UseRateLimiter();
@@ -212,6 +244,35 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (ctx, next) =>
+{
+    if (ctx.User.IsInRole(Roles.ScoreCounter) && ctx.Request.Path.StartsWithSegments("/api/scoring"))
+    {
+        var db = ctx.RequestServices.GetRequiredService<AppDbContext>();
+        var id = Guid.Parse(ctx.User.FindFirst("sub")!.Value);
+        if (!await db.Users.AnyAsync(u => u.Id == id && u.CounterCupId == db.CupId))
+        {
+            ctx.Response.StatusCode = 403;
+            return;
+        }
+    }
+    await next();
+    if (!ctx.Request.Path.StartsWithSegments("/api")) return;
+    if (ctx.Response.StatusCode >= 500)
+        Log.Warning("API failure {Status} {Endpoint} {Trace}", ctx.Response.StatusCode, ctx.GetEndpoint()?.DisplayName, ctx.TraceIdentifier);
+    if (ctx.Response.StatusCode >= 300) return;
+    if (!HttpMethods.IsGet(ctx.Request.Method) && !ctx.Request.Path.StartsWithSegments("/api/auth/refresh"))
+        ctx.RequestServices.GetRequiredService<PublicViews>().Invalidate();
+    var path = ctx.Request.Path.Value!;
+    if (HttpMethods.IsGet(ctx.Request.Method) && ctx.User.IsInRole(Roles.Admin) &&
+        (path.EndsWith("/screenshot",StringComparison.OrdinalIgnoreCase) || path.EndsWith("/export",StringComparison.OrdinalIgnoreCase)))
+    {
+        var db = ctx.RequestServices.GetRequiredService<AppDbContext>();
+        db.Audit.Add(new AuditEntry { Actor = Guid.Parse(ctx.User.FindFirst("sub")!.Value), CupId = db.CupId,
+            Action = "GET " + path, At = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+    }
+});
 app.MapControllers();
 app.MapHub<AuctionHub>("/live-auction");
 app.MapHub<ScoreHub>("/live-scores");

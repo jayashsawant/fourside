@@ -1,4 +1,4 @@
-﻿namespace Api.Services;
+namespace Api.Services;
 
 // Single tournament, single API process. Share one public snapshot across viewers.
 // Writes invalidate after commit. Only one viewer rebuilds a cold snapshot.
@@ -10,7 +10,13 @@ public sealed class StandingsCache(TimeProvider clock) : IDisposable
     private TableView? snapshot;
     private DateTimeOffset expires;
 
-    public void Invalidate() => Interlocked.Increment(ref version);
+    private readonly PublicViews cups = new();
+    public Task<TableView> ForCup(Guid cup, Func<Task<TableView>> load) => cups.Get(cup, "standings", load);
+    public void Invalidate()
+    {
+        Interlocked.Increment(ref version);
+        cups.Invalidate();
+    }
 
     public async Task<TableView> GetAsync(Func<Task<TableView>> load)
     {
@@ -34,5 +40,5 @@ public sealed class StandingsCache(TimeProvider clock) : IDisposable
         finally { gate.Release(); }
     }
 
-    public void Dispose() => gate.Dispose();
+    public void Dispose() { cups.Dispose(); gate.Dispose(); }
 }

@@ -104,11 +104,11 @@ public class OperationsService(AppDbContext db)
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock();
         if (await db.Settings.AnyAsync(x => x.Demo)) throw new RequestError("Test tournaments are always simulated.");
-        var rows = await db.Registrations.Where(r => input.Ids.Contains(r.Id) && r.Status == RegistrationStatus.Approved).ToListAsync();
-        if (rows.Count != input.Ids.Length || rows.Any(r => r.IsDemo == input.Demo) ||
+        var moved = await db.Registrations.Where(r => input.Ids.Contains(r.Id) && r.Status == RegistrationStatus.Approved && r.IsDemo != input.Demo)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDemo, input.Demo));
+        if (moved != input.Ids.Length ||
             await db.Ledger.AnyAsync(l => l.RegistrationId != null && input.Ids.Contains(l.RegistrationId.Value)))
             throw new RequestError("Refresh the list. Only unchanged entries without refunds can be moved.",409);
-        foreach (var row in rows) row.IsDemo = input.Demo;
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }

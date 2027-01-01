@@ -9,7 +9,10 @@ public class SiteService(AppDbContext db)
         s.OwnerFranchiseFee, s.SquadSize, s.PlayingTeamSize, s.MaxTeams, s.PaymentUpiId,
         s.RegistrationOpen, s.PaymentQrImage == null ? null : "/api/public/settings/qr", s.Demo);
 
-    public async Task<SettingsDto> Settings() => ToDto(await db.Settings.SingleAsync());
+    public Task<SettingsDto> Settings() => db.Settings.Select(s => new SettingsDto(
+        s.PlayerRegistrationFee, s.OwnerFranchiseFee, s.SquadSize, s.PlayingTeamSize, s.MaxTeams,
+        s.PaymentUpiId, s.RegistrationOpen, s.PaymentQrImage == null ? null : "/api/public/settings/qr",
+        s.Demo)).SingleAsync();
 
     public async Task<SettingsDto> Update(SettingsEdit edit, IFormFile? qr = null)
     {

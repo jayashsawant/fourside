@@ -1,7 +1,35 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cache, http, message, useData } from './api'
-import { Load } from './ui'
+import { Load, Form, Field } from './ui'
+
+function Safety() {
+  const status = useData<{admin:boolean;twoFactorEnabled:boolean;emailConfirmed:boolean}>('/api/auth/safety')
+  const [key,setKey] = useState('')
+  const [codes,setCodes] = useState<string[]>()
+  return <>
+    {status.data && !status.data.emailConfirmed && <Link className="link" to="/verify">Verify your email</Link>}
+    {status.data?.admin && <details className="panel my-4">
+      <summary>Admin two-step sign-in · {status.data.twoFactorEnabled ? 'On' : 'Set up'}</summary>
+      {!status.data.twoFactorEnabled && <Form submit={key ? 'Enable two-step sign-in' : 'Get setup key'}
+        action={async form => {
+          const result = await http.post('/api/auth/authenticator', Object.fromEntries(form))
+          if (result.data.enabled) location.replace('/login?twoStep=1')
+          else { setKey(result.data.key); setCodes(result.data.codes) }
+        }}>
+        <Field label="Current password" type="password" name="password" autoComplete="current-password"/>
+        {key && <>
+          <p>Add a time-based account named Fourside in your authenticator app. Enter this private setup key.</p>
+          <code className="break-all">{key}</code>
+          <p>Save these one-time recovery codes privately. You can use one if you lose your authenticator.</p>
+          <pre>{codes?.join('\n')}</pre>
+          <label><input required type="checkbox"/> I saved the recovery codes. Enabling two-step sign-in will sign me out on all devices.</label>
+          <Field label="Six-digit code" name="code" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code"/>
+        </>}
+      </Form>}
+    </details>}
+  </>
+}
 
 type Device = {
   sessionId: string
@@ -75,6 +103,7 @@ export default function Devices({ signOut }: { signOut: (all?: boolean) => Promi
     <main className="wrap device-page">
       <Link className="link text-sm" to="/dashboard">← Dashboard</Link>
       <h1>Manage devices</h1>
+      <Safety />
       <p>Each browser has its own session. Tabs in the same browser profile share a login.</p>
       <Load query={sessions}>{rows => (
         <>

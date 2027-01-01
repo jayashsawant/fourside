@@ -1,5 +1,6 @@
+import { bidKey, limitError } from './bid'
 import { useEffect, useState } from 'react'
-import { HubConnectionBuilder } from '@microsoft/signalr'
+import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Sponsors } from './Community'
@@ -7,7 +8,7 @@ import { cache, http, message, origin, useData } from './api'
 import { Load, Picture, Screen } from './ui'
 
 type Mode = 'admin' | 'owner' | 'watch'
-type Player = { id: string; number: number; name: string; position: string; hasPhoto: boolean }
+type Player = { id: string; number: number; name: string; position: string; hasPhoto: boolean; photoVersion: string }
 type Lot = {
   id: string
   player: Player
@@ -43,38 +44,78 @@ function refresh() {
 
 export function LiveAuction({ mode }: { mode: Mode }) {
   const [connected, setConnected] = useState(false)
-  const query = useData<State>(path + '/live', connected ? 15000 : 3000)
+  // Stagger safety checks so spectators don't all hit the API together.
+  const [offset] = useState(() => Math.floor(Math.random() * 1000))
+  const query = useData<State>(path + '/live', connected ? 25000 + offset * 10 : 2500 + offset)
   useEffect(() => {
     const hub = new HubConnectionBuilder()
       .withUrl(origin + '/live-auction', { withCredentials: false })
       .withAutomaticReconnect()
       .build()
     let mounted = true
-    function ready() {
-      if (mounted) {
-        setConnected(true)
-        void refresh()
-      }
+    let reconnect: number | undefined
+    let resync: number | undefined
+    let attempts = 0
+    function checkSoon() {
+      window.clearTimeout(resync)
+      resync = window.setTimeout(() => { if (mounted) void refresh() }, Math.random() * 600)
     }
-    hub.on('Changed', refresh)
-    hub.onreconnecting(() => setConnected(false))
+    function ready() {
+      if (!mounted) return
+      attempts = 0
+      setConnected(true)
+      // A bid could have landed between loading the page and joining the hub.
+      checkSoon()
+    }
+    function scheduleReconnect() {
+      if (!mounted) return
+      setConnected(false)
+      window.clearTimeout(reconnect)
+      const wait = Math.min(15000, 1000 * 2 ** Math.min(attempts++, 4))
+      reconnect = window.setTimeout(start, wait + Math.random() * 800)
+    }
+    function start() {
+      if (!mounted || hub.state !== HubConnectionState.Disconnected) return
+      window.clearTimeout(reconnect)
+      void hub.start().then(ready).catch(scheduleReconnect)
+    }
+    function receive(board?: State) {
+      if (!mounted) return
+      if (!board) return checkSoon()
+      window.clearTimeout(resync)
+      const queryKey = [path + '/live']
+      // A slower HTTP fallback must never overwrite the newly delivered board.
+      void cache.cancelQueries({ queryKey, exact: true })
+      cache.setQueryData<State>(queryKey, board)
+    }
+    function resume() {
+      if (document.hidden) return
+      start()
+      checkSoon()
+    }
+    hub.on('Changed', receive)
+    hub.onreconnecting(() => { if (mounted) setConnected(false) })
     hub.onreconnected(ready)
-    hub.onclose(() => {
-      if (mounted) setConnected(false)
-    })
-    hub
-      .start()
-      .then(ready)
-      .catch(() => setConnected(false))
+    hub.onclose(scheduleReconnect)
+    window.addEventListener('online', resume)
+    document.addEventListener('visibilitychange', resume)
+    start()
     return () => {
       mounted = false
+      window.clearTimeout(reconnect)
+      window.clearTimeout(resync)
+      window.removeEventListener('online', resume)
+      document.removeEventListener('visibilitychange', resume)
+      hub.off('Changed', receive)
       void hub.stop()
     }
   }, [])
   return (
     <div className="grid gap-5 mb-8">
       <div className="flex flex-wrap gap-3 justify-between items-center">
-        <strong>{connected ? '● Live updates' : 'Checking for updates…'}</strong>
+        <strong role="status">{query.isError || query.fetchStatus === 'paused'
+          ? 'Connection interrupted · Reconnecting automatically…'
+          : connected ? '● Live updates' : 'Checking for updates…'}</strong>
         {mode === 'watch' ? (
           <button
             className="link"
@@ -92,7 +133,8 @@ export function LiveAuction({ mode }: { mode: Mode }) {
           </Link>
         )}
       </div>
-      <Load query={query}>{(data) => <Board data={data} mode={mode} />}</Load>
+      {query.data ? <Board data={query.data} mode={mode} /> :
+        <p role="status">{query.isError ? 'Waiting for the auction to reconnect…' : 'Connecting to the auction…'}</p>}
     </div>
   )
 }
@@ -123,8 +165,11 @@ function Timer({ lot, now }: { lot: Lot; now: string }) {
           Math.ceil((Date.parse(lot.endsAt) - Date.parse(now) - (Date.now() - stamp.received)) / 1000),
         )
   useEffect(() => {
-    if (!seconds) void refresh()
-  }, [seconds])
+    if (seconds || lot.state !== 'Open') return
+    // The server closes the lot. Only check if the result didn't arrive.
+    const timer = window.setTimeout(() => void refresh(), 1200 + Math.random() * 1800)
+    return () => window.clearTimeout(timer)
+  }, [seconds, lot.id, lot.endsAt, lot.state])
   return (
     <div className="clockface">
       <strong>{seconds}s</strong>
@@ -133,37 +178,67 @@ function Timer({ lot, now }: { lot: Lot; now: string }) {
   )
 }
 
+// Reversing an earlier sale changes a team's balance and places even when
+// the most recent lot stays the same. Individual bids never change these.
+function resultsKey(data: State) {
+  const last = data.history[0]
+  if (!last) return ''
+  return [last.id, last.state, ...data.teams.map(t => t.id + ':' + t.places + ':' + t.balance)].join('|')
+}
+
 function Board({ data, mode }: { data: State; mode: Mode }) {
   const lot = data.current
-  const latest = data.history[0]?.id
+  const latest = resultsKey(data)
   // A sale changes rosters and balances. Individual bids do not.
   useEffect(() => {
-    if (latest)
+    if (latest && mode !== 'watch')
       void cache.invalidateQueries({
         predicate: (q) => /^\/api\/(me\/entry|admin\/squads|admin\/members)/.test(String(q.queryKey[0])),
       })
-  }, [latest])
+  }, [latest, mode])
+  const [confirm, setConfirm] = useState(false)
+  const [undo, setUndo] = useState('')
+  const [audio, setAudio] = useState<AudioContext>()
+  useEffect(() => () => { void audio?.close() }, [audio])
+  useEffect(() => {
+    if (!audio || !lot?.price) return
+    const tone = audio.createOscillator()
+    const gain = audio.createGain()
+    gain.gain.value = 0.06
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.12)
+    tone.frequency.value = 680
+    tone.connect(gain).connect(audio.destination)
+    tone.start()
+    tone.stop(audio.currentTime + 0.13)
+  }, [audio, lot?.id, lot?.price])
   const [closing, setClosing] = useState('')
   const command = useMutation({
     mutationFn: ({ action, body }: { action: string; body: object }) => http.post(path + '/' + action, body),
     onSettled: async () => {
       setClosing('')
+      setUndo('')
       await refresh()
     },
   })
   const pending = command.isPending
-  function send(action: string) {
-    if (lot) command.mutate({ action, body: { lotId: lot.id, expectedPrice: lot.price } })
+  function send(action: string, limit?: number) {
+    if (lot) command.mutate({ action, body: { lotId: lot.id, expectedPrice: lot.price, limit } })
   }
   const closeKey = lot?.id + '-' + lot?.price
   return (
     <>
+      <div className="flex flex-wrap gap-4 my-3">
+        {typeof AudioContext !== 'undefined' && <button className="link" aria-pressed={!!audio}
+          onClick={() => setAudio(audio ? undefined : new AudioContext())}>Bid sound {audio ? 'on' : 'off'}</button>}
+        <a className="link" target="_blank" rel="noopener noreferrer"
+          href={'https://wa.me/?text=' + encodeURIComponent('Watch the live auction ' + location.origin + location.pathname.replace(/dashboard.*$/, 'auction'))}>Share on WhatsApp</a>
+      </div>
       {lot ? (
         <section className="liveboard">
           <div className="flex gap-5 items-center flex-wrap">
             {lot.player.hasPhoto && (
               <div className="avatar w-28">
-                <Picture key={lot.id} src={origin + path + '/photo/' + lot.player.id} alt={lot.player.name} />
+                <Picture key={lot.id} src={origin + path + '/photo/' + lot.player.id + '?v=' + encodeURIComponent(lot.player.photoVersion)} alt={lot.player.name} />
               </div>
             )}
             <div>
@@ -176,7 +251,7 @@ function Board({ data, mode }: { data: State; mode: Mode }) {
           <div className="flex gap-6 justify-between items-center flex-wrap">
             <div>
               <span>{lot.leader || 'Starting price'}</span>
-              <h2 className="bidprice">{points(lot.price || data.basePrice || 0)}</h2>
+              <h2 className="bidprice" aria-live="polite">{points(lot.price || data.basePrice || 0)}</h2>
             </div>
             <Timer lot={lot} now={data.now} />
           </div>
@@ -201,11 +276,15 @@ function Board({ data, mode }: { data: State; mode: Mode }) {
                   <button className="link" disabled={pending} onClick={() => setClosing(closeKey)}>
                     Close now
                   </button>
+                  {lot.state === 'Paused' && lot.price > 0 && (undo === closeKey ?
+                    <><button className="btn" disabled={pending} onClick={() => send('undo')}>Confirm undo {points(lot.price)}</button>
+                      <button className="link" onClick={() => setUndo('')}>Cancel</button></> :
+                    <button className="link" onClick={() => setUndo(closeKey)}>Undo last bid</button> )}
                 </>
               )}
             </div>
           )}
-          {mode === 'owner' && <Bid data={data} lot={lot} pending={pending} bid={() => send('bid')} />}
+          {mode === 'owner' && <Bid key={lot.id} confirm={confirm} setConfirm={setConfirm} data={data} lot={lot} pending={pending} bid={limit => send('bid', limit)} />}
           <div className="flex gap-4 flex-wrap text-sm">
             {lot.bids.slice(0, 4).map((b) => (
               <span key={b.amount}>
@@ -246,7 +325,7 @@ function Board({ data, mode }: { data: State; mode: Mode }) {
 }
 
 function Results({ data, admin }: { data: State; admin?: boolean }) {
-  const latest = data.history[0]?.id
+  const latest = resultsKey(data)
   return (
     <div className="split">
       <section className="panel">
@@ -371,10 +450,14 @@ function Start({ start, pending }: { start: (body: object) => void; pending: boo
   )
 }
 
-function Bid({ data, lot, bid, pending }: { data: State; lot: Lot; bid: () => void; pending: boolean }) {
+function Bid({ data, lot, bid, pending, confirm, setConfirm }: { confirm: boolean; setConfirm: (value:boolean)=>void; data: State; lot: Lot; bid: (limit?: number) => void; pending: boolean }) {
+  const [maximum, setMaximum] = useState('')
+  const [review, setReview] = useState('')
   const mine = useData<string>(path + '/team')
   const team = data.teams.find((t) => t.id === mine.data)
   const price = lot.price ? lot.price + data.increment! : data.basePrice!
+  const key = bidKey(lot.id,price,maximum)
+  const error = limitError(maximum,price,data.increment!,team?.maxBid ?? 0)
   const reason =
     lot.state === 'Paused'
       ? 'Bidding paused'
@@ -389,9 +472,28 @@ function Bid({ data, lot, bid, pending }: { data: State; lot: Lot; bid: () => vo
     <Load query={mine}>
       {() => (
         <div>
-          <button className="btn lime" disabled={pending || !!reason} onClick={bid}>
-            {reason || 'Bid ' + points(price)}
-          </button>
+            {!reason && <div className="grid gap-3 mb-4">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={confirm}
+                onChange={e => { setConfirm(e.target.checked); setReview('') }} />Confirm each bid</label>
+              <details>
+                <summary>Automatic bidding</summary>
+                <label>Private maximum (optional)
+                  <input type="number" min={price} max={team?.maxBid} step={data.increment!} value={maximum}
+                    onChange={e => { setMaximum(e.target.value); setReview('') }} />
+                </label>
+                <small>Bid by {points(data.increment!)} up to your limit for this player. The earlier bid wins a tie. Leave blank to bid once.</small>
+              </details>
+            </div>}
+            {!reason && error && <p role="alert">{error}</p>}
+            <button className="btn lime" disabled={pending || !!reason || !!error} onClick={() => {
+              if ((confirm || maximum) && review !== key) return setReview(key)
+              setReview('')
+              bid(maximum ? Number(maximum) : undefined)
+              setMaximum('')
+            }}>
+              {reason || ((review === key ? 'Confirm ' : '') +
+                (maximum ? 'Bid up to ' + points(Number(maximum)) : 'Bid ' + points(price)))}
+            </button>
           {team && team.places > 0 && (
             <SpendingGuide
               key={lot.id}

@@ -1,4 +1,4 @@
-﻿using Api.Data;
+using Api.Data;
 using Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +8,10 @@ namespace Api.Controllers;
 [ApiController, Route("api/public")]
 public class PublicController(SiteService site) : ControllerBase
 {
+    [HttpGet("registration-check")]
+    public object Check([FromServices] UploadChallenge check, [FromServices] AccountSafety safety) =>
+        new { check.SiteKey, safety.Verify };
+
     [HttpGet("settings")]
     public Task<SettingsDto> Settings() => site.Settings();
 
@@ -26,5 +30,5 @@ public class PublicController(SiteService site) : ControllerBase
 public class StatisticsController(StatisticsService service) : ControllerBase
 {
     [HttpGet]
-    public Task<List<PlayerStats>> Read() => service.Leaders();
+    public Task<List<PlayerStats>> Read([FromServices] PublicViews views, [FromServices] AppDbContext db) => views.Get(db.CupId,"statistics",service.Leaders);
 }

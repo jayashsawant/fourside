@@ -7,7 +7,7 @@ namespace Api.Services;
 public record Kit(string Shirt, string Trim, string Pattern);
 public record Notice(string Kind, string Text, DateTime At);
 
-public class CommunityService(AppDbContext db, TimeProvider clock)
+public class CommunityService(AppDbContext db, TimeProvider clock, IConfiguration config)
 {
     private Task<Guid> Season() => db.Settings.Select(s => s.TournamentId).SingleAsync();
     private async Task<Franchise> Team(Guid user) =>
@@ -45,14 +45,6 @@ public class CommunityService(AppDbContext db, TimeProvider clock)
             (kind == "Sponsor" && photo == null) || (kind == "Announcement" && photo != null))
             throw new RequestError("Check the text and include a banner for sponsors.");
         var image = photo == null ? null : await Images.Read(photo);
-        if (image != null)
-        {
-            // Re-encode public uploads so camera location and EXIF data stay private.
-            using var bitmap = SkiaSharp.SKBitmap.Decode(image.Bytes);
-            using var encoded = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 82);
-            if (encoded == null || encoded.Size > 1024000) throw new RequestError("Choose a smaller image.");
-            image = new ImageData(encoded.ToArray(), "image/webp");
-        }
         db.Bulletins.Add(new Bulletin { SeasonId = await Season(), Kind = kind, Text = text.Trim(),
             Image = image?.Bytes, Mime = image?.ContentType });
         await db.SaveChangesAsync();
@@ -72,9 +64,15 @@ public class CommunityService(AppDbContext db, TimeProvider clock)
     public async Task<object> Poll()
     {
         var season = await Season();
-        return await Pool().Select(p => new { p.Id, p.FullName, p.AuctionNumber,
+        var votes = db.Votes.Where(v => v.SeasonId == season);
+        if (config.GetValue<bool>("Fans:VerifiedOnly"))
+            votes = votes.Where(v => db.Users.Any(u => u.Id == v.UserId && u.EmailConfirmed)
+                && db.Registrations.Any(r => r.UserId == v.UserId && r.Status == RegistrationStatus.Approved));
+        var counts = votes.GroupBy(v => v.PlayerId).Select(g => new { Id = g.Key, Count = g.Count() });
+        return await (from p in Pool() join c in counts on p.Id equals c.Id into totals
+            from total in totals.DefaultIfEmpty() select new { p.Id, p.FullName, p.AuctionNumber,
             Team = db.Franchises.Where(f => f.Id == p.FranchiseId).Select(f => f.Name).FirstOrDefault(),
-            Votes = db.Votes.Count(v => v.PlayerId == p.Id && v.SeasonId == season) })
+            Votes = (int?)total.Count ?? 0 })
             .OrderByDescending(p => p.Votes).ThenBy(p => p.FullName).ToListAsync();
     }
 
@@ -84,6 +82,8 @@ public class CommunityService(AppDbContext db, TimeProvider clock)
         var vote = await db.Votes.SingleOrDefaultAsync(v => v.UserId == user && v.SeasonId == season);
         if (player.HasValue)
         {
+            if (config.GetValue<bool>("Fans:VerifiedOnly") && (guest || !await db.Users.AnyAsync(u => u.Id == user && u.EmailConfirmed)))
+                throw new RequestError("Sign in with a verified tournament account to vote.",403);
             if (!guest && !await db.Registrations.AnyAsync(r => r.UserId == user && r.Status == RegistrationStatus.Approved))
                 throw new RequestError("An approved tournament registration is required to vote.",403);
             if (!await Pool().AnyAsync(p => p.Id == player)) throw new RequestError("Choose an active squad player.");

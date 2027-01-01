@@ -101,14 +101,20 @@ export function useScoreUpdates() {
     function offline() {
       if (active) setConnected(false)
     }
-    hub.on('ScoreChanged', (id: string) =>
-      updateScores(id === '00000000-0000-0000-0000-000000000000' ? undefined : id),
-    )
+    let timer: number | undefined
+    hub.on('ScoreChanged', () => {
+      if (timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        if (active) void updateScores()
+      }, 60 + Math.random() * 420)
+    })
     hub.onreconnected(online)
     hub.onreconnecting(offline)
     hub.onclose(offline)
     hub.start().then(online).catch(offline)
     return () => {
+      window.clearTimeout(timer)
       active = false
       void hub.stop()
     }

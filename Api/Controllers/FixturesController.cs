@@ -1,4 +1,4 @@
-﻿using Api.Services;
+using Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,7 +8,8 @@ namespace Api.Controllers;
 public class FixturesController(FixtureService service) : ControllerBase
 {
     [HttpGet("/api/public/fixtures"), AllowAnonymous]
-    public Task<FixtureList> List(Guid? teamId) => service.List(teamId);
+    public Task<FixtureList> List(Guid? teamId, [FromServices] PublicViews views, [FromServices] Api.Data.AppDbContext db) =>
+        views.Get(db.CupId,"fixtures:" + teamId, () => service.List(teamId));
 
     [HttpPost("preview")]
     public Task<FixturePlan> Preview(ScheduleRequest schedule) => service.Preview(schedule);

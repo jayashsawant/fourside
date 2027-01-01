@@ -72,7 +72,8 @@ public class AuthController(AccountService accounts, RegistrationService registr
     {
         // A cross-origin browser must pass the allowlisted CORS preflight to send this header.
         if (Request.Headers["X-Fourside-Refresh"] != "1") return StatusCode(403);
-        var session = await accounts.Refresh(Request.Cookies[CookieName], Request.Headers.UserAgent.ToString());
+        var session = await accounts.Refresh(Request.Cookies[CookieName], Request.Headers.UserAgent.ToString(),
+            Guid.TryParse(Request.Headers["X-Refresh-Attempt"], out var retryId) ? retryId : Guid.Empty);
         if (session == null) return Unauthorized();
         return SetSession(session);
     }

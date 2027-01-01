@@ -21,7 +21,7 @@ public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients)
     public string Provider => useGmail ? "Gmail" : !string.IsNullOrWhiteSpace(BrevoKey) ? "Brevo" : "SMTP";
     private string? BrevoKey => config["Mail:BrevoApiKey"]?.Trim();
     private string? Sender => useGmail ? gmail?.Sender : config["Mail:From"]?.Trim();
-    private string? WebUrl => (config["Mail:WebUrl"] ?? config["RENDER_EXTERNAL_URL"])?.Trim().TrimEnd('/');
+    public string? WebUrl => (config["Mail:WebUrl"] ?? config["RENDER_EXTERNAL_URL"])?.Trim().TrimEnd('/');
 
     public bool Ready =>
         (useGmail ? gmail is not null :
@@ -40,6 +40,12 @@ public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients)
         const string subject = "Reset your Fourside password";
         var body = $"Use this link within 30 minutes to reset your Fourside password.\n\n{link}\n\n"
             + "If you didn't request this change, ignore this email. Never share this link.";
+        await Deliver(email, subject, body);
+    }
+
+    public async Task Deliver(string email, string subject, string body)
+    {
+        if (!Ready) throw new InvalidOperationException("Mail unavailable.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         if (gmail is not null)
         {
@@ -76,15 +82,21 @@ public sealed class ResetMail(IConfiguration config, IHttpClientFactory clients)
 // Keep provider latency out of the public response for both known and unknown addresses.
 public sealed class RecoveryQueue(ResetMail transport, ILogger<RecoveryQueue> log) : BackgroundService, IResetMail
 {
-    private readonly Channel<(string Email, string Token)> pending =
-        Channel.CreateBounded<(string, string)>(new BoundedChannelOptions(64) { SingleReader = true });
+    private readonly Channel<(string Email, string Token, string? Subject)> pending =
+        Channel.CreateBounded<(string, string, string?)>(new BoundedChannelOptions(64) { SingleReader = true });
     public bool Ready => transport.Ready;
 
     public Task Send(string email, string token)
     {
-        if (!pending.Writer.TryWrite((email, token)))
+        if (!pending.Writer.TryWrite((email, token, null)))
             log.LogWarning("Recovery mail queue is full.");
         return Task.CompletedTask;
+    }
+
+    public void Notify(string email, string subject, string body)
+    {
+        if (Ready && !pending.Writer.TryWrite((email, body, subject)))
+            log.LogWarning("Notification queue full.");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -93,8 +105,9 @@ public sealed class RecoveryQueue(ResetMail transport, ILogger<RecoveryQueue> lo
         {
             try
             {
-                await transport.Send(item.Email, item.Token);
-                log.LogInformation("Password reset message accepted by the email provider. Provider {Provider}", transport.Provider);
+                if (item.Subject == null) await transport.Send(item.Email, item.Token);
+                else await transport.Deliver(item.Email, item.Subject, item.Token);
+                log.LogInformation("Message accepted by the email provider. Provider {Provider}", transport.Provider);
             }
             catch (GmailDeliveryException ex)
             {
@@ -120,7 +133,7 @@ public class RecoveryService(UserManager<AppUser> users, AccountLimits limits, A
         limits.Check("forgot", email);
         if (!mail.Ready) throw new RequestError("Email recovery is not configured. Please contact the organiser.", 503);
         var user = await users.FindByEmailAsync(email.Trim());
-        if (user?.Email == null) return;
+        if (user?.Email == null || !limits.AllowMail(user.Id, "reset")) return;
         var token = await users.GeneratePasswordResetTokenAsync(user);
         await mail.Send(user.Email, token);
     }

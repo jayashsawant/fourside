@@ -53,8 +53,11 @@ public class CommunityController(OperationsService ops, CommunityService communi
         return File(data.Bytes,data.ContentType);
     }
 
+    [HttpGet("/api/public/vote-policy")]
+    public object Policy([FromServices] IConfiguration config) => new { verifiedOnly = config.GetValue<bool>("Fans:VerifiedOnly") };
+
     [HttpGet("/api/public/poll")]
-    public Task<object> Poll() => community.Poll();
+    public Task<object> Poll([FromServices] PublicViews views, [FromServices] Api.Data.AppDbContext db) => views.Get(db.CupId,"poll",community.Poll);
 
     // A guest poll is informal. Give each browser a random, signed identity scoped
     // to this competition. It is never accepted as an account or session token.

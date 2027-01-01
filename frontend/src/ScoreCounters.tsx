@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { cache, http, message, useData } from './api'
 import { Field, Load } from './ui'
@@ -8,6 +8,7 @@ interface Counter {
   id: string
   email: string
   enabled: boolean
+  assignedHere: boolean
 }
 
 function AccountForm({ counter, finish }: { counter?: Counter; finish: (notice: string) => void }) {
@@ -55,6 +56,10 @@ function AccountForm({ counter, finish }: { counter?: Counter; finish: (notice: 
 
 function CounterRow({ counter, notify }: { counter: Counter; notify: (value: string) => void }) {
   const [editing, setEditing] = useState(false)
+  const assign = useMutation({
+    mutationFn: () => http.put(path + '/' + counter.id + '/assign'),
+    onSuccess: () => cache.invalidateQueries({ queryKey: [path] }),
+  })
   const change = useMutation({
     mutationFn: () => http.put(path + '/' + counter.id + '/access', { enabled: !counter.enabled }),
     onSuccess: async () => {
@@ -65,6 +70,9 @@ function CounterRow({ counter, notify }: { counter: Counter; notify: (value: str
   return (
     <div className="grid gap-3 py-4 border-t border-stone-300">
       <strong>{counter.email}</strong>
+      {counter.assignedHere ? <small>Assigned to this tournament</small> :
+        <button className="link" disabled={assign.isPending} onClick={() => assign.mutate()}>Move scoring access to this tournament</button>}
+      {assign.isError && <p role="alert">{message(assign.error)}</p>}
       <div className="flex flex-wrap items-center gap-4">
         <span>{counter.enabled ? 'Active' : 'Disabled'}</span>
         <button className="link" disabled={change.isPending} onClick={() => change.mutate()}>

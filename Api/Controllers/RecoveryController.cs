@@ -23,6 +23,7 @@ public class RecoveryController(RecoveryService recovery, AppDbContext db) : Con
     [Authorize(Roles = Roles.Admin), HttpGet("/api/admin/audit")]
     public async Task<object> Audit([Range(1, 1000000)] int page = 1) =>
         await (from a in db.Audit join u in db.Users on a.Actor equals u.Id
+            where a.CupId == db.CupId
             orderby a.Id descending select new { a.Id, a.At, a.Action, u.Email })
             .Skip((page - 1) * 30).Take(31).ToListAsync();
 }

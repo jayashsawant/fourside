@@ -20,7 +20,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix frontend --ignore-scripts
+      - run: npm run lint --prefix frontend
+      - run: node --test frontend/bid.test.mjs
+      - run: npm audit --prefix frontend --audit-level=high
       - run: dotnet test Auction.slnx -c Release
+      - name: Check dependency advisories
+        run: |
+          dotnet list Auction.slnx package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/audit.json"
+          jq -e '[.. | objects | .vulnerabilities? // empty | .[]] | length == 0' "$RUNNER_TEMP/audit.json"
       - run: docker build -t fourside:check .
       - name: Check the image includes the production site
         run: docker run --rm --entrypoint sh fourside:check -c 'test -s /app/wwwroot/index.html && test -s /app/Api.dll'

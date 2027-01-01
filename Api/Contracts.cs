@@ -3,7 +3,7 @@ using Api.Data;
 
 namespace Api;
 
-public record LoginRequest([Required, EmailAddress, MaxLength(256)] string Email, [Required] string Password);
+public record LoginRequest([Required, EmailAddress, MaxLength(256)] string Email, [Required, MaxLength(256)] string Password, [MaxLength(16)] string? Code = null);
 public record TokenResponse(string Token, DateTime ExpiresAt, string Role, Guid SessionId);
 public record ImageUpload([Required] IFormFile Image);
 public record ImageData(byte[] Bytes, string ContentType);
@@ -14,6 +14,7 @@ public class RegistrationForm
     [Required, Phone, MaxLength(30)] public string Phone { get; set; } = "";
     [Required, EmailAddress, MaxLength(256)] public string Email { get; set; } = "";
     [MaxLength(256)] public string? Password { get; set; }
+    [MaxLength(2048)] public string? Challenge { get; set; }
     public bool Join { get; set; }
     [MaxLength(60)] public string? Position { get; set; }
     [MaxLength(20)] public string? JerseySize { get; set; }
@@ -30,12 +31,12 @@ public record MeDto(Guid UserId, string Email, string Role, RegistrationStatus? 
     string? RejectionReason, ProfileDto? Profile, FranchiseDto? Franchise);
 public record ReviewDto(Guid Id, Guid UserId, string Email, RegistrationType Type,
     RegistrationStatus Status, string TransactionId, decimal AmountDeclared, DateTime SubmittedAt,
-    DateTime? ReviewedAt, Guid? ReviewedByUserId, string? RejectionReason, bool IsDemo);
+    DateTime? ReviewedAt, Guid? ReviewedByUserId, string? RejectionReason, bool IsDemo, bool EmailConfirmed, bool HasProof);
 public record ReviewDetails(ReviewDto Registration, ProfileDto Profile, Guid? FranchiseId, string ScreenshotUrl);
 
-public record OwnerEdit([Required] string Name, [Required] string OwnerName, [Required, Phone] string OwnerContactNumber);
-public record AdminEdit([Required] string Name, [Required] string OwnerName, [Required, Phone] string OwnerContactNumber,
-    [Url] string? LogoUrl, Guid OwnerUserId);
+public record OwnerEdit([Required, MaxLength(100)] string Name, [Required, MaxLength(100)] string OwnerName, [Required, Phone, MaxLength(24)] string OwnerContactNumber);
+public record AdminEdit([Required, MaxLength(100)] string Name, [Required, MaxLength(100)] string OwnerName, [Required, Phone, MaxLength(24)] string OwnerContactNumber,
+    [Url, MaxLength(1024)] string? LogoUrl, Guid OwnerUserId);
 public record PageEdit([Required] string Title, [Required] string Body);
 public record PageDto(string Slug, string Title, string Body);
 public record SettingsEdit(

@@ -1,4 +1,4 @@
-﻿using Api.Services;
+using Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,6 +10,9 @@ public class ScoreCountersController(ScoreCounterService service) : ControllerBa
 {
     [HttpGet]
     public Task<List<CounterRow>> List() => service.List();
+
+    [HttpPut("{id:guid}/assign")]
+    public Task Assign(Guid id) => service.Assign(id);
 
     [HttpPost]
     public Task Create(NewCounter input) => service.Create(input);

@@ -10,6 +10,7 @@ import './style.css'
 
 const registration = () => import('./Registration')
 const Register = lazy(() => registration().then((m) => ({ default: m.Register })))
+const Verify = lazy(() => registration().then(m => ({default:m.Verify})))
 const Recovery = lazy(() => registration().then(m => ({ default: m.Recovery })))
 const SignIn = lazy(() => registration().then((m) => ({ default: m.SignIn })))
 const Standings = lazy(() => import('./Standings').then((m) => ({ default: m.Standings })))
@@ -168,6 +169,7 @@ function App() {
             <Route key={slug} path={slug} element={<Content slug={slug as keyof typeof pages} />} />
           ))}
           <Route path="register" element={<Register />} />
+          <Route path="verify" element={<Verify />} />
           <Route path="recover" element={<Recovery />} />
           <Route path="login" element={<SignIn />} />
           <Route path="scores/:id" element={<PublicScoreboard />} />

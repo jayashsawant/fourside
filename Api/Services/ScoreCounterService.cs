@@ -1,11 +1,11 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using Api.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Services;
 
-public record CounterRow(Guid Id, string Email, bool Enabled);
+public record CounterRow(Guid Id, string Email, bool Enabled, bool AssignedHere);
 public record NewCounter([Required, EmailAddress, MaxLength(256)] string Email,
     [Required, MaxLength(256)] string Password);
 public record CounterAccess([Required] bool? Enabled);
@@ -17,7 +17,7 @@ public class ScoreCounterService(AppDbContext db, UserManager<AppUser> users)
     {
         var counters = await users.GetUsersInRoleAsync(Roles.ScoreCounter);
         return counters.OrderBy(u => u.Email)
-            .Select(u => new CounterRow(u.Id, u.Email!, u.ScoringSession.HasValue)).ToList();
+            .Select(u => new CounterRow(u.Id, u.Email!, u.ScoringSession.HasValue, u.CounterCupId == db.CupId)).ToList();
     }
 
     public async Task Create(NewCounter input)
@@ -27,7 +27,7 @@ public class ScoreCounterService(AppDbContext db, UserManager<AppUser> users)
             throw new RequestError("This email already has an account.", 409);
 
         await using var tx = await db.Database.BeginTransactionAsync();
-        var user = new AppUser { UserName = email, Email = email, ScoringSession = Guid.NewGuid() };
+        var user = new AppUser { UserName = email, Email = email, CounterCupId = db.CupId, ScoringSession = Guid.NewGuid() };
         Check(await users.CreateAsync(user, input.Password));
         Check(await users.AddToRoleAsync(user, Roles.ScoreCounter));
         await tx.CommitAsync();
@@ -39,6 +39,13 @@ public class ScoreCounterService(AppDbContext db, UserManager<AppUser> users)
         if (user == null || !await users.IsInRoleAsync(user, Roles.ScoreCounter))
             throw new RequestError("ScoreCounter account not found.", 404);
         return user;
+    }
+
+    public async Task Assign(Guid id)
+    {
+        var user = await Counter(id);
+        user.CounterCupId = db.CupId;
+        Check(await users.UpdateAsync(user));
     }
 
     public async Task Access(Guid id, bool enabled)
